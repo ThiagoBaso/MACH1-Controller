@@ -1,5 +1,23 @@
 # Resultados reais — 11/12/2026
 
+## Alterações 1.1.0
+
+Conforme pedido posterior do usuário, o programa normal tenta iniciar sensores
+reais e o HID automaticamente, sem confirmação de sessão; execução offline
+de smoke/testes continua isolada. O helper CPU continua submetido ao UAC do
+Windows. Não foi criada tarefa nem mudado o registro de inicialização da máquina.
+
+Os seletores de perfil separam tipo de métrica e dispositivo, mantendo IDs
+persistidos; aba Diagnóstico e botões de teste foram removidos. Falha HID gera
+marcador local que bloqueia novas tentativas após reiniciar até recuperação manual.
+A inicialização real contínua dessa versão ainda não foi executada nem testada
+com o cooler durante o desenvolvimento. Os testes abaixo usam apenas fakes.
+Build Release concluído com 0 avisos e 0 erros; **67 testes aprovados**. Smoke WPF
+testou os dois seletores, inclusive alteração de temperatura para potência com
+GPU selecionada, preview e o bloqueio de acessos reais. O instalador de início
+automático do Windows não foi executado; nenhuma tarefa, serviço ou chave Run
+foi alterada. Um teste físico anterior confirmou apenas os envios únicos.
+
 ## Correção 1.0.2 — CPU
 
 O usuário autorizou um teste pontual elevado por UAC. A primeira tentativa não

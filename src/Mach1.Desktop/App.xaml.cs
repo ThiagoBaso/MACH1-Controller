@@ -68,7 +68,15 @@ public partial class App : System.Windows.Application
                 _viewModel.BarSensorId = "sim:cpu:Temperature";
                 _viewModel.TopSensorId = "sim:gpu-a:Temperature";
                 _viewModel.BottomSensorId = "sim:gpu-b:Temperature";
+                _viewModel.BarPicker.SetBinding(new("sim:cpu:Temperature", MetricKind.Temperature));
+                _viewModel.TopPicker.SetBinding(new("sim:gpu-a:Temperature", MetricKind.Temperature));
+                _viewModel.BottomPicker.SetBinding(new("sim:gpu-b:Temperature", MetricKind.Temperature));
                 _viewModel.Favorite = true;
+                _viewModel.BottomPicker.Kind = MetricKind.Power;
+                _viewModel.BottomPicker.DeviceId = "sim:gpu-b";
+                if (_viewModel.BottomPicker.Resolve()?.SensorId != "sim:gpu-b:Power") throw new InvalidOperationException("Seleção tipo/dispositivo falhou.");
+                _viewModel.BottomPicker.Kind = MetricKind.Temperature;
+                _viewModel.BottomPicker.DeviceId = "sim:gpu-b";
                 await ((AsyncCommand)_viewModel.SaveProfileCommand).ExecuteAsync();
                 await ((AsyncCommand)_viewModel.UseProfileCommand).ExecuteAsync();
                 await ((AsyncCommand)_viewModel.OffCommand).ExecuteAsync();
@@ -77,7 +85,7 @@ public partial class App : System.Windows.Application
                 await ((AsyncCommand)_viewModel.OnCommand).ExecuteAsync();
                 await ((AsyncCommand)_viewModel.SaveSettingsCommand).ExecuteAsync();
                 await Task.Delay(1200);
-                if (_viewModel.PreviewTop == "—" || _viewModel.Mode != "USB desativado")
+                if (_viewModel.PreviewTop == "—" || _viewModel.Mode != "USB indisponível")
                     throw new InvalidOperationException("Smoke preview/mode invalid.");
                 var saved = await new Mach1.Application.ConfigurationStore(smokeDirectory).LoadAsync();
                 if (!saved.Profiles.Any(p => p.Name == "Perfil smoke" && p.Favorite)) throw new InvalidOperationException("Profile was not persisted.");
@@ -133,9 +141,9 @@ public partial class App : System.Windows.Application
                 await ((AsyncCommand)_viewModel.AutoBindMixedCommand).ExecuteAsync();
                 await ((AsyncCommand)_viewModel.SaveAndUseProfileCommand).ExecuteAsync();
                 await Task.Delay(1200);
-                if (_viewModel.PreviewTop != "039" || !_viewModel.HardwareReadiness.StartsWith("Leituras válidas", StringComparison.Ordinal))
+                if (_viewModel.PreviewTop != "039" || !_viewModel.HardwareReadiness.StartsWith("Aguardando conexão", StringComparison.Ordinal))
                     throw new InvalidOperationException("GPU-only profile must work independently of missing CPU.");
-                if (_viewModel.CanUseHardware || _viewModel.Mode != "USB desativado") throw new InvalidOperationException("Offline scenario enabled hardware.");
+                if (_viewModel.CanUseHardware || _viewModel.Mode != "USB indisponível") throw new InvalidOperationException("Offline scenario enabled hardware.");
                 await using (var cpuPipe = await CpuSensorHelper.StartAsync(CancellationToken.None, fakeForSmoke: true))
                 {
                     for (var attempt = 0; attempt < 20 && cpuPipe.Current is null; attempt++) await Task.Delay(50);

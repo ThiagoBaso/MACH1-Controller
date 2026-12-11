@@ -1,5 +1,18 @@
 # Decisões, hipóteses e riscos
 
+- 1.1.0: o usuário autorizou expressamente inicialização automática com sensores
+  e HID reais, substituindo a escolha anterior de iniciar em simulação. O modo
+  offline de teste continua sem HID nem sensores reais. Conflito com MACH1 DIG,
+  descriptor, sensor inválido, intervalo de 1 s e latch fatal são preservados;
+  falha fatal também é registrada no disco para exigir recuperação manual após
+  reinício. Arquivo de configuração inválido bloqueia inicialização do hardware.
+- Não há mecanismo seguro de ignorar UAC sem instalar serviço/tarefa privilegiada.
+  A opção existente inicia o app por HKCU Run; o Windows pode solicitar UAC para
+  o auxiliar da CPU a cada sessão. Nenhum serviço/tarefa foi instalado.
+- A aba Diagnóstico foi removida da UI a pedido; logs e mensagens de falha são
+  mantidos. Os dois seletores do editor persistem a identidade do sensor, não
+  a posição de GPU na lista. A etapa física contínua ainda exige homologação.
+
 - .NET 10, WPF nativo e MVVM sem framework adicional. Dependências fixadas.
 - Somente barra segura: extensão experimental não é necessária ao produto e
   não foi exposta. Não há extrapolação contínua acima de 50.

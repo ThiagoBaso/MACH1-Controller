@@ -8,7 +8,7 @@
       "mach1.hid": {
         "type": "Project",
         "dependencies": {
-          "Mach1.Core": "[1.0.2, )"
+          "Mach1.Core": "[1.1.0, )"
         }
       }
     },

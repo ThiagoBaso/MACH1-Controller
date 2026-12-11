@@ -50,6 +50,8 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     private bool _realSensors;
     private bool _disposing;
     private CpuSensorHelper? _cpuHelper;
+    private bool _hardwareFault;
+    private readonly string _faultFile;
     private string _status = "Bem-vindo. Simulação ativa; nenhum acesso HID autorizado.";
     private string _lastError = "";
     private string _sensorStatus = "Simulação";
@@ -69,6 +71,9 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     public ObservableCollection<SensorDescriptor> Catalog { get; } = [];
     public ObservableCollection<SensorRow> Sensors { get; } = [];
     public ObservableCollection<DeviceCard> DeviceCards { get; } = [];
+    public MetricPicker BarPicker { get; } = new();
+    public MetricPicker TopPicker { get; } = new();
+    public MetricPicker BottomPicker { get; } = new();
     public TemperatureUnit[] Units { get; } = Enum.GetValues<TemperatureUnit>();
     public string Status { get => _status; private set => Set(ref _status, value); }
     public string LastError { get => _lastError; private set => Set(ref _lastError, value); }
@@ -81,9 +86,11 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     public string ActiveProfile { get => _activeProfile; private set => Set(ref _activeProfile, value); }
     public string LastSend { get => _lastSend; private set => Set(ref _lastSend, value); }
     public string Diagnostics { get => _diagnostics; private set => Set(ref _diagnostics, value); }
-    public string Mode => _queue.Faulted ? "USB bloqueado" : _queue.IsReal ? "USB autorizado" : "USB desativado";
-    public bool IsHardwareAuthorized => _queue.IsReal && !_queue.Faulted;
-    public bool HasHidFault => _queue.Faulted;
+    public string Mode => HasHidFault ? "USB bloqueado" : _queue.IsReal ? "USB conectado" : "USB indisponível";
+    public bool IsHardwareAuthorized => _queue.IsReal && !HasHidFault;
+    public bool HasHidFault => _queue.Faulted || _hardwareFault;
+    public bool NeedsConnection => !_queue.IsReal || HasHidFault;
+    public bool NeedsCpuAuthorization => _realSensors && _cpuHelper is null && _readings.Any(r => r.Sensor.Source == "LHM" && r.Sensor.Kind == MetricKind.Temperature && r.Value is null);
     public string SensorMode => _realSensors ? _offline ? "Cenário de teste" : "Sensores reais" : "Dados de exemplo";
     public int SelectedTabIndex { get => _selectedTabIndex; set => Set(ref _selectedTabIndex, value); }
     public string[] TemplateNames { get; } = ["Misto · CPU + duas GPUs", "CPU", "RTX 3070", "RTX 3060 Ti"];
@@ -97,19 +104,18 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     {
         get
         {
-            if (_queue.Faulted) return _queue.Status;
-            if (!_realSensors) return "USB desativado. Comece por Ler sensores reais; os números atuais são exemplos.";
+            if (HasHidFault) return "Envios bloqueados após falha. Use Recuperar conexão.";
+            if (!_realSensors) return "Aguardando sensores.";
             var profile = CurrentDefinition;
             if (profile is null) return "Escolha e habilite um perfil.";
             var result = ProfileEvaluator.Evaluate(profile, _readings, DateTimeOffset.UtcNow);
             if (!result.Success) return result.Message;
             if (new[] { profile.Bar, profile.Top, profile.Bottom }.Any(b => b.SensorId.StartsWith("sim:", StringComparison.Ordinal)))
                 return "O perfil ainda possui vínculos de exemplo. Configure os sensores reais e salve.";
-            return _queue.IsReal ? "Envio real autorizado nesta sessão. A primeira falha bloqueia novas transmissões." :
-                "Leituras válidas. O cooler ainda não recebe dados: confirme um teste único ou ative o envio contínuo.";
+            return _queue.IsReal ? "Perfil ativo no display." : "Aguardando conexão com o display.";
         }
     }
-    public string ConnectionTitle => _queue.Faulted ? "Envio bloqueado" : _queue.IsReal ? "Cooler com USB autorizado" : "O cooler ainda não está recebendo dados";
+    public string ConnectionTitle => HasHidFault ? "Envio bloqueado" : _queue.IsReal ? "Display conectado" : "Display indisponível";
     public bool CanUseHardware => !_offline && _realSensors && !_queue.Faulted && CurrentDefinition is { } profile &&
         !new[] { profile.Bar, profile.Top, profile.Bottom }.Any(b => b.SensorId.StartsWith("sim:", StringComparison.Ordinal)) &&
         ProfileEvaluator.Evaluate(profile, _readings, DateTimeOffset.UtcNow).Success;
@@ -129,6 +135,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             if (!Set(ref _selectedProfile, value) || value is null) return;
             ProfileName = value.Name; BarSensorId = value.Bar.SensorId; TopSensorId = value.Top.SensorId;
             BottomSensorId = value.Bottom.SensorId; Favorite = value.Favorite; ProfileEnabled = value.Enabled;
+            BarPicker.SetBinding(value.Bar); TopPicker.SetBinding(value.Top); BottomPicker.SetBinding(value.Bottom);
             ProfileUnit = value.Unit; Duration = value.DurationSeconds.ToString(CultureInfo.InvariantCulture);
             BarMin = value.BarMin.ToString(CultureInfo.InvariantCulture); BarMax = value.BarMax.ToString(CultureInfo.InvariantCulture);
             SuggestedTemplateIndex = value.Name == "CPU" ? 1 : value.Name == "RTX 3070" ? 2 : value.Name == "RTX 3060 Ti" ? 3 : 0;
@@ -150,13 +157,12 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         {
             try
             {
-                SensorBinding Binding(string? id) => Catalog.FirstOrDefault(s => s.Id == id) is { } sensor ?
-                    new(sensor.Id, sensor.Kind) : throw new InvalidOperationException();
-                var draft = new DisplayProfile { Bar = Binding(BarSensorId), Top = Binding(TopSensorId), Bottom = Binding(BottomSensorId),
+                SensorBinding Binding(MetricPicker picker) => picker.Resolve() ?? throw new InvalidOperationException();
+                var draft = new DisplayProfile { Bar = Binding(BarPicker), Top = Binding(TopPicker), Bottom = Binding(BottomPicker),
                     Unit = ProfileUnit, BarMin = double.Parse(BarMin, CultureInfo.InvariantCulture), BarMax = double.Parse(BarMax, CultureInfo.InvariantCulture) };
                 var result = ProfileEvaluator.Evaluate(draft, _readings, DateTimeOffset.UtcNow);
                 return (result.Frame is { } f ? $"Prévia: {DisplayEncoder.Round(f.Top):D3} / {DisplayEncoder.Round(f.Bottom):D3} · barra {f.BarLevel:X}0 · {f.Unit}" : result.Message) +
-                    (TopSensorId == BottomSensorId && TopSensorId is not null ? " Os dois números usam o mesmo sensor." : "");
+                    (draft.Top.SensorId == draft.Bottom.SensorId ? " Os dois números usam o mesmo sensor." : "");
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException or OverflowException) { return "Prévia da edição: selecione os três sensores e uma faixa válida."; }
         }
@@ -200,8 +206,10 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     {
         if (testProvider is not null && !offline) throw new ArgumentException("Injeção de cenários é exclusiva dos testes offline.");
         _offline = offline;
+        foreach (var picker in new[] { BarPicker, TopPicker, BottomPicker }) picker.PropertyChanged += (_, _) => Changed(nameof(EditorPreview));
         if (testProvider is not null) { _provider.Dispose(); _provider = testProvider; _realSensors = true; }
         _store = new(dataDirectory ?? ConfigurationStore.DefaultDirectory);
+        _faultFile = Path.Combine(dataDirectory ?? ConfigurationStore.DefaultDirectory, "hid-fault.lock");
         _log = new(Path.Combine(dataDirectory ?? ConfigurationStore.DefaultDirectory, "logs"));
         AsyncCommand Command(Func<Task> action) => new(async () => { LastError = ""; await action(); }, HandleError);
         SaveSettingsCommand = Command(SaveSettingsAsync);
@@ -212,12 +220,13 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             await SaveProfileAsync();
             _config = _config with { ActiveProfileId = SelectedProfile?.Id, RotateProfiles = false };
             Changed(nameof(RotateProfiles)); await PersistProfilesAsync(); RefreshConnection();
-            Status = "Perfil salvo e selecionado. " + (_queue.IsReal ? "Atualizações seguem a autorização atual." : "USB continua desativado.");
+            Status = "Perfil salvo e selecionado.";
         });
         AutoBindMixedCommand = Command(() =>
         {
             var mixed = Presets.Create(Catalog.ToArray())[Math.Clamp(SuggestedTemplateIndex, 0, 3)];
             ProfileName = mixed.Name; BarSensorId = mixed.Bar.SensorId; TopSensorId = mixed.Top.SensorId; BottomSensorId = mixed.Bottom.SensorId;
+            BarPicker.SetBinding(mixed.Bar); TopPicker.SetBinding(mixed.Top); BottomPicker.SetBinding(mixed.Bottom);
             Status = "Vínculos sugeridos no editor. Revise as três seleções e pressione Salvar e usar. Nenhum envio realizado.";
             return Task.CompletedTask;
         });
@@ -256,7 +265,6 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             await _control.WaitAsync();
             try
             {
-                if (_queue.IsReal && !Confirm("Retomar atualizações contínuas no cooler real (máximo 1 Hz)?")) return;
                 if (_queue.Faulted) throw new InvalidOperationException("Faça recuperação manual antes de retomar.");
                 _displayOff = false; _continuous = true; Status = _queue.IsReal ? "Envio real retomado" : "Prévia local retomada; USB continua desativado"; RefreshConnection();
             }
@@ -276,12 +284,36 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     public async Task InitializeAsync()
     {
         _config = await _store.LoadAsync();
-        _readings = await _provider.ReadAsync(_stop.Token);
+        if (!_offline)
+        {
+            await Task.Run(() => { _provider.Dispose(); _provider = new RealSensors(); });
+            _realSensors = true;
+        }
+        _readings = await Task.Run(() => _provider.ReadAsync(_stop.Token), _stop.Token);
         UpdateCatalog();
         if (!File.Exists(_store.FilePath)) _config = _config with { Profiles = Presets.Create(Catalog.ToArray()) };
         LoadConfigurationIntoView();
         if (_store.LastWarning is { } warning) Status = warning;
-        _log.Write("session.simulation_started");
+        if (StartupPolicy.MayOpenDisplay(_offline, _store.LastWarning is not null, File.Exists(_faultFile)))
+        {
+            try
+            {
+                // The user authorized automatic operation. The transport itself rechecks
+                // conflict, identity and descriptor immediately before each command.
+                await Task.Run(() => { Mach1ConflictDetector.ThrowIfConflict(); HidTargetPolicy.Select(WindowsHidDiscovery.Discover()); });
+                await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token);
+            }
+            catch (Exception ex) { Status = "Display indisponível. Verifique a conexão e feche o MACH1 DIG."; _log.Write("hardware.start_failed", ex); }
+        }
+        else if (!_offline && File.Exists(_faultFile)) { _hardwareFault = true; Status = "Display bloqueado após falha. Use Recuperar conexão."; }
+        if (!_offline && NeedsCpuAuthorization && CurrentDefinition is { } startupProfile &&
+            new[] { startupProfile.Bar, startupProfile.Top, startupProfile.Bottom }.Any(b => b.Kind == MetricKind.Temperature && b.SensorId.StartsWith("lhm:", StringComparison.Ordinal)))
+        {
+            try { _cpuHelper = await CpuSensorHelper.StartAsync(_stop.Token); }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { Status = "Leitura da CPU não autorizada pelo Windows."; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { _log.Write("cpu.start_failed", ex); Status = "Não foi possível iniciar o leitor de CPU."; }
+        }
+        _log.Write(_offline ? "session.simulation_started" : "session.started");
         // UI synchronization context resumes after every await; sensor and HID work run off-thread.
         _loop = LoopAsync();
     }
@@ -330,7 +362,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                         ProfileEvaluator.Evaluate(profile, _readings, DateTimeOffset.UtcNow);
                     UpdatePreview(result);
                     if (_displayOff) { PreviewTop = PreviewBottom = "Apagado"; Bar = "—"; }
-                    if (_continuous && result.Frame is { } frame && !_queue.Faulted)
+                    if (_continuous && result.Frame is { } frame && !_queue.Faulted && !_hardwareFault)
                     {
                         if (_queue.IsReal && !_realSensors) throw new InvalidOperationException("Hardware exige sensores reais; simulação bloqueada.");
                         var bindings = new[] { profile!.Bar, profile.Top, profile.Bottom };
@@ -342,17 +374,35 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                         LastSend = (_queue.IsReal ? "Real: " : "Simulado: ") + _queue.LastSuccess?.ToLocalTime().ToString("HH:mm:ss");
                         if (_queue.IsReal) LastHardwareSend = "Último envio real · " + _queue.LastSuccess?.ToLocalTime().ToString("HH:mm:ss");
                     }
-                    Status = _queue.Faulted ? _queue.Status : !_continuous ? "Atualizações pausadas" : !result.Success ? result.Message :
+                    Status = HasHidFault ? "Envio bloqueado após falha. Use Recuperar conexão." : !_continuous ? "Atualizações pausadas" : !result.Success ? result.Message :
                         _queue.IsReal ? "Atualização enviada ao cooler" : _realSensors ? "Prévia com leituras reais · nenhum envio USB" : "Prévia demonstrativa · nenhum envio USB";
                     RefreshConnection();
                 }
                 finally { _control.Release(); }
             }
-            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
-            catch (Exception ex) { HandleError(ex); }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+            {
+                if (_queue.Faulted) PersistHidFault();
+                break;
+            }
+            catch (Exception ex)
+            {
+                if (_queue.Faulted && !_hardwareFault)
+                {
+                    PersistHidFault();
+                }
+                HandleError(ex);
+            }
             try { await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(_config.IntervalSeconds, 1, 60)), _stop.Token); }
             catch (OperationCanceledException) { break; }
         }
+    }
+
+    private void PersistHidFault()
+    {
+        _hardwareFault = true;
+        try { Directory.CreateDirectory(Path.GetDirectoryName(_faultFile)!); File.WriteAllText(_faultFile, "HID failure: manual recovery required."); }
+        catch (Exception io) when (io is IOException or UnauthorizedAccessException) { _log.Write("hardware.latch_persist_failed", io); }
     }
 
     private void UpdateCatalog()
@@ -365,6 +415,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             Catalog.Clear(); foreach (var item in catalog) Catalog.Add(item);
             // Preserve unsaved edits even when providers reorder devices or the source changes.
             BarSensorId = draftBar; TopSensorId = draftTop; BottomSensorId = draftBottom;
+            BarPicker.UpdateCatalog(catalog); TopPicker.UpdateCatalog(catalog); BottomPicker.UpdateCatalog(catalog);
         }
         var remaining = _readings.Select(r => r.Sensor.Id).ToHashSet();
         for (var i = Sensors.Count - 1; i >= 0; i--) if (!remaining.Contains(Sensors[i].Id)) Sensors.RemoveAt(i);
@@ -388,7 +439,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
 
     private void RefreshConnection()
     {
-        foreach (var name in new[] { nameof(Mode), nameof(IsHardwareAuthorized), nameof(HasHidFault), nameof(SensorMode), nameof(DisplayState), nameof(PreviewActionText), nameof(OffActionText),
+        foreach (var name in new[] { nameof(Mode), nameof(IsHardwareAuthorized), nameof(HasHidFault), nameof(NeedsConnection), nameof(NeedsCpuAuthorization), nameof(SensorMode), nameof(DisplayState), nameof(PreviewActionText), nameof(OffActionText),
             nameof(HardwareReadiness), nameof(ConnectionTitle), nameof(CanUseHardware), nameof(ProfileBindingSummary) }) Changed(name);
     }
 
@@ -420,10 +471,9 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     private async Task SaveProfileAsync()
     {
         if (SelectedProfile is null) return;
-        SensorBinding Binding(string? id) => Catalog.FirstOrDefault(s => s.Id == id) is { } sensor
-            ? new(sensor.Id, sensor.Kind) : throw new InvalidOperationException("Selecione/revincule os três sensores disponíveis.");
-        var profile = SelectedProfile with { Name = ProfileName.Trim(), Bar = Binding(BarSensorId), Top = Binding(TopSensorId),
-            Bottom = Binding(BottomSensorId), Favorite = Favorite, Enabled = ProfileEnabled, Unit = ProfileUnit,
+        SensorBinding Binding(MetricPicker picker) => picker.Resolve() ?? throw new InvalidOperationException("Escolha uma métrica e um dispositivo disponíveis em cada campo.");
+        var profile = SelectedProfile with { Name = ProfileName.Trim(), Bar = Binding(BarPicker), Top = Binding(TopPicker),
+            Bottom = Binding(BottomPicker), Favorite = Favorite, Enabled = ProfileEnabled, Unit = ProfileUnit,
             DurationSeconds = int.Parse(Duration, CultureInfo.InvariantCulture),
             BarMin = double.Parse(BarMin, CultureInfo.InvariantCulture), BarMax = double.Parse(BarMax, CultureInfo.InvariantCulture) };
         var list = Profiles.ToList(); var index = list.FindIndex(p => p.Id == profile.Id); list[index] = profile;
@@ -588,14 +638,18 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
 
     private async Task RecoverAsync()
     {
-        if (!Confirm("Remover manualmente o bloqueio de falha? Feche o software original e verifique o dispositivo antes. O sistema voltará à simulação pausada, sem enviar nada.")) return;
+        if (_offline) throw new InvalidOperationException("Smoke test não acessa HID.");
+        if (HasHidFault && !Confirm("Recuperar após falha HID? Confira o dispositivo e feche o MACH1 DIG antes de continuar.")) return;
         await _control.WaitAsync();
         try
         {
             _continuous = false;
+            await Task.Run(() => { Mach1ConflictDetector.ThrowIfConflict(); HidTargetPolicy.Select(WindowsHidDiscovery.Discover()); });
             await _queue.RecoverManuallyAsync(_stop.Token);
-            await _queue.ChangeTransportAsync(new FakeHidTransport(), _stop.Token);
-            Changed(nameof(Mode)); Status = "Bloqueio removido; simulação pausada"; _log.Write("hardware.manual_recovery");
+            await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token);
+            if (File.Exists(_faultFile)) File.Delete(_faultFile);
+            _hardwareFault = false;
+            _continuous = true; RefreshConnection(); Status = "Conexão recuperada."; _log.Write("hardware.manual_recovery");
         }
         finally { _control.Release(); }
     }
@@ -605,7 +659,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         var dialog = new SaveFileDialog { Filter = "Relatório de texto|*.txt", FileName = "mach1-diagnostic.txt" };
         if (dialog.ShowDialog() != true) return;
         // No raw paths, UUID, PCI identifiers, process names or exception messages.
-        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.0.2\n{DateTimeOffset.UtcNow:O}\n" +
+        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.0\n{DateTimeOffset.UtcNow:O}\n" +
             $"Modo: {Mode}\nBloqueado: {_queue.Faulted}\nSensores: {_readings.Count}\nFonte real: {_realSensors}\n" +
             $"Leituras válidas: {_readings.Count(r => r.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)))}\n" +
             "Relatório sem identificadores de hardware, caminhos locais ou capturas USB.\n");

@@ -1,5 +1,11 @@
 # Checklist de aceite — implementação offline
 
+Atualização 1.1.0: por pedido expresso posterior do usuário, a abertura normal
+passou a iniciar sensores e preparar envio HID automaticamente. Itens abaixo
+sobre simulação referem-se a versões anteriores ou ao modo offline de testes.
+Os testes automáticos continuam usando somente fake. UAC para CPU permanece uma
+limitação do Windows, e o login automático continua opt-in por usuário.
+
 - [x] Inventário real dos 16 arquivos, SHA-256 e ausências documentadas.
 - [x] Originais preservados; verificação automatizada dos hashes.
 - [x] Solução C# .NET 10 com Core, Sensors, Hid, Application, Desktop e testes.

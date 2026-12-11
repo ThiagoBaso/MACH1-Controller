@@ -4,8 +4,9 @@ Aplicativo Windows 10/11 x64 em C#/.NET 10 LTS, WPF e MVVM para o display
 do MACH1 Echo Digital P50i DIG. Controla números, barra segura e °C/°F.
 Não controla fan, firmware, RGB, letras ou imagens.
 
-Versão atual: **1.0.2**. Toda inicialização usa **dados de exemplo e USB desativado**. A autorização
-para USB nunca é persistida. Valores demonstrativos têm identificação explícita.
+Versão atual: **1.1.0**. Por escolha expressa do usuário, ao iniciar o aplicativo
+lê sensores reais e tenta aplicar o perfil salvo ao display automaticamente.
+Build, testes e smoke continuam usando exclusivamente simulação e não enviam HID.
 O produto não precisa do MACH1 DIG, Python nem servidor HTTP LHM.
 
 ## Usar
@@ -13,30 +14,26 @@ O produto não precisa do MACH1 DIG, Python nem servidor HTTP LHM.
 1. Execute `Mach1.Desktop.exe` na pasta publicada (no checkout,
    `artifacts/publish/win-x64/`) ou instale o MSI
    versionado em `artifacts/`. A publicação é self-contained, sem exigir .NET instalado.
-2. Visão geral mostra separadamente a origem das leituras, o estado do USB,
-   o perfil e o último envio real ao cooler. Os números da prévia não implicam
-   transmissão física. Siga as três etapas exibidas nessa tela.
+2. Visão geral mostra leituras, estado do USB, perfil e último envio real.
+   O envio começa automaticamente somente após validar dispositivo e sensores.
 3. Perfis permite criar, editar, excluir, favoritar, ordenar, escolher sensores
    independentes e configurar duração/unidade. Use **Salvar perfil** e **Usar**.
    Para vincular rapidamente, escolha o modelo (misto/CPU/GPU), pressione
    **Preencher vínculos**, revise os três sensores e use **Salvar e usar perfil**.
-   °C, W e % aparecem nos seletores. O preenchimento apenas edita os campos;
-   não apaga outros perfis nem habilita USB. A prévia da edição não transmite dados.
+   Cada campo possui dois seletores: tipo de métrica (temperatura, W ou %) e
+   dispositivo. O preenchimento edita os campos; a prévia não transmite dados.
    Ative alternância e salve preferências
    para rodar os perfis habilitados na ordem da lista.
-4. Para trabalhar com valores reais, escolha **Sensores → Ler sensores reais**
-   e confirme. LHM pode usar driver de kernel e precisar de permissões; o programa
-   mantém privilégios atuais e não faz elevação automática. NVML usa o driver NVIDIA.
-   Se a CPU ficar sem leitura, escolha **Autorizar leitura da CPU (UAC)** e
-   confirme no Windows. Um processo auxiliar lê somente a temperatura geral;
-   a janela principal permanece sem elevação. A autorização dura apenas a sessão.
+4. Os sensores reais são iniciados automaticamente. Se o perfil usar CPU e o
+   acesso normal não fornecer temperatura, o Windows solicitará UAC para um
+   processo auxiliar exclusivo da CPU. A janela principal não é elevada.
+   Sem autorização UAC, o perfil que depende da CPU aguarda leitura válida.
 5. Em Perfis, gere presets dos sensores atuais ou revincule cada campo. Preset
    misto: barra CPU, número superior RTX 3070, inferior RTX 3060 Ti. GPU é
    persistida por UUID ou PCI, nunca GPU0/GPU1. Seleção ambígua permanece sem vínculo.
-6. Para testar o cooler físico, siga integralmente o
-   [checklist de homologação](docs/HARDWARE_VALIDATION_CHECKLIST.md).
-   Feche MACH1 DIG inclusive na bandeja. Consulte capabilities, confirme **UM**
-   envio e avalie o painel antes de autorizar operação contínua.
+6. Feche o MACH1 DIG, inclusive na bandeja. Falhas de HID bloqueiam envios e
+   exigem recuperação manual; o dispositivo e a integridade das leituras são
+   verificados antes do envio. Consulte o [checklist](docs/HARDWARE_VALIDATION_CHECKLIST.md).
 
 O ícone inferior **W permanece fixo**, inclusive se você exibir temperatura.
 O layout da prévia é indicativo: não foram fornecidas imagem ou medidas do painel.
@@ -52,8 +49,8 @@ Iniciar minimizado funciona por preferência ou `--minimized`.
 
 Iniciar com Windows é opt-in: marque a opção e pressione **Aplicar início com
 Windows**, aceitando a confirmação. Usa somente HKCU Run após login, sem tarefa
-agendada, serviço ou elevação. Importar JSON não registra inicialização.
-Mesmo no login, o aplicativo inicia em simulação.
+agendada nem serviço. Importar JSON não registra inicialização. Conforme a
+configuração do PawnIO, o Windows ainda pode pedir UAC ao abrir para leitura da CPU.
 
 Configuração: `%LOCALAPPDATA%/MACH1DisplayController/settings.json`, esquema 2,
 gravação atômica, backup `.bak`, migração de esquema 1 e rejeição de versões futuras.
