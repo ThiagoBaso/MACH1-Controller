@@ -154,8 +154,8 @@ public partial class App : System.Windows.Application
                 if (_viewModel.CanUseHardware || _viewModel.Mode != "USB indisponível") throw new InvalidOperationException("Offline scenario enabled hardware.");
                 await using (var cpuPipe = await CpuSensorHelper.StartAsync(CancellationToken.None, fakeForSmoke: true))
                 {
-                    for (var attempt = 0; attempt < 20 && cpuPipe.Current is null; attempt++) await Task.Delay(50);
-                    if (cpuPipe.Current?.Value != 39) throw new InvalidOperationException("CPU helper pipe fake failed.");
+                    for (var attempt = 0; attempt < 20 && cpuPipe.Current.Count == 0; attempt++) await Task.Delay(50);
+                    if (cpuPipe.Current.SingleOrDefault()?.Value != 39) throw new InvalidOperationException("CPU helper pipe fake failed.");
                 }
                 PresentationTraceSources.DataBindingSource.Listeners.Remove(bindingErrors);
                 if (bindingErrors.ErrorCount > 0) throw new InvalidOperationException("WPF binding errors: " + bindingErrors.Messages);

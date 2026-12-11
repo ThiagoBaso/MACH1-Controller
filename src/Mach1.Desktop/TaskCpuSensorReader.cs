@@ -7,23 +7,24 @@ using System.Text;
 using System.Text.Json;
 using Mach1.Application;
 using Mach1.Core;
+using Mach1.Sensors;
 using Microsoft.Win32.SafeHandles;
 
 namespace Mach1.Desktop;
 
-internal interface ICpuSensorReader : IAsyncDisposable { SensorReading? Current { get; } }
+internal interface ICpuSensorReader : IAsyncDisposable { IReadOnlyList<SensorReading> Current { get; } }
 
 /// <summary>Reads only from the elevated fixed executable installed in protected Program Files.</summary>
 internal sealed class TaskCpuSensorReader : ICpuSensorReader
 {
-    public const string TaskName = "MACH1DisplayControllerCpuReader";
-    public static string ReaderPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MACH1DisplayController", "CpuReader", "Mach1.CpuReader.exe");
+    public const string TaskName = "MACH1DisplayControllerCpuReaderV2";
+    public static string ReaderPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MACH1DisplayControllerCpuV2", "CpuReader", "Mach1.CpuReader.exe");
     private readonly NamedPipeClientStream _pipe;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _reader;
     private readonly object _gate = new();
-    private SensorReading? _last;
-    public SensorReading? Current { get { lock (_gate) return _last; } }
+    private IReadOnlyList<SensorReading> _last = [];
+    public IReadOnlyList<SensorReading> Current { get { lock (_gate) return _last; } }
     private TaskCpuSensorReader(NamedPipeClientStream pipe) { _pipe = pipe; _reader = ReadAsync(); }
 
     public static async Task<TaskCpuSensorReader> StartAsync(CancellationToken token)
@@ -106,14 +107,12 @@ internal sealed class TaskCpuSensorReader : ICpuSensorReader
                 await _pipe.ReadExactlyAsync(size, _stop.Token); var count = BitConverter.ToInt32(size);
                 if (count is < 1 or > 4096) throw new InvalidDataException();
                 var data = new byte[count]; await _pipe.ReadExactlyAsync(data, _stop.Token);
-                var reading = JsonSerializer.Deserialize<SensorReading>(data);
-                if (reading is not null && (reading.Sensor.Source != "LHM" || reading.Sensor.Kind != MetricKind.Temperature ||
-                    !reading.Sensor.Id.StartsWith("lhm:/", StringComparison.Ordinal) || !reading.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5))))
-                    throw new InvalidDataException();
-                lock (_gate) _last = reading;
+                var readings = JsonSerializer.Deserialize<SensorReading[]>(data) ?? throw new InvalidDataException();
+                if (!CpuTelemetry.Valid(readings, DateTimeOffset.UtcNow)) throw new InvalidDataException();
+                lock (_gate) _last = readings;
             }
         }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or JsonException or ObjectDisposedException or InvalidDataException) { lock (_gate) _last = null; }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or JsonException or ObjectDisposedException or InvalidDataException) { lock (_gate) _last = []; }
     }
     public async ValueTask DisposeAsync() { _stop.Cancel(); _pipe.Dispose(); await _reader; _stop.Dispose(); }
 

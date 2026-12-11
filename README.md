@@ -4,7 +4,7 @@ Aplicativo Windows 10/11 x64 em C#/.NET 10 LTS, WPF e MVVM para o display
 do MACH1 Echo Digital P50i DIG. Controla números, barra segura e °C/°F.
 Não controla fan, firmware, RGB, letras ou imagens.
 
-Versão atual: **1.1.1**. Por escolha expressa do usuário, ao iniciar o aplicativo
+Versão atual: **1.1.2**. Por escolha expressa do usuário, ao iniciar o aplicativo
 lê sensores reais e tenta aplicar o perfil salvo ao display automaticamente.
 Build, testes e smoke continuam usando exclusivamente simulação e não enviam HID.
 O produto não precisa do MACH1 DIG, Python nem servidor HTTP LHM.
@@ -54,7 +54,7 @@ configuração do PawnIO, o Windows ainda pode pedir UAC ao abrir para leitura d
 
 ### Leitor de CPU sem UAC repetido
 
-A versão 1.1.1 inclui um leitor CPU separado e uma configuração opcional de
+A versão 1.1.2 inclui um leitor CPU separado e uma configuração opcional de
 tarefa sob demanda. Para configurá-la, feche o aplicativo, abra a pasta de
 instalação (`%LOCALAPPDATA%\Programs\MACH1 Display Controller`), entre em
 `CpuSetup\scripts` e execute **Configurar leitor da CPU.cmd**. Confirme o UAC
@@ -67,6 +67,9 @@ O leitor preparado e a instalação ainda precisam de validação completa no
 computador de destino. Se a tarefa não estiver disponível ou não passar na
 validação, o aplicativo usa o leitor temporário com UAC. A instalação não
 atualiza nem remove uma tarefa ou pasta preexistente com o mesmo nome.
+Na atualização da versão 1.1.1, execute novamente a configuração: a versão
+1.1.2 usa uma tarefa e pasta separadas para o leitor que também fornece potência.
+A tarefa anterior não é removida automaticamente.
 
 Configuração: `%LOCALAPPDATA%/MACH1DisplayController/settings.json`, esquema 2,
 gravação atômica, backup `.bak`, migração de esquema 1 e rejeição de versões futuras.

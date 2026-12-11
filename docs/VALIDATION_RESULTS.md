@@ -168,3 +168,14 @@ não executado em GitHub. Não havia `.git`; não foram criados commits.
 Hardware e integração do Windows aguardam autorização/validação humana conforme
 HARDWARE_VALIDATION_CHECKLIST.md. O conflito 64/65 continua deliberadamente
 bloqueante se o descritor físico não declarar 64 bytes e ID07.
+# Correção da potência da CPU — 11/12/2026
+
+Na versão 1.1.1 o usuário confirmou temperatura protegida disponível e potência
+da CPU ausente; potência das GPUs estava disponível. O auxiliar protegido
+transmitia apenas temperatura. Na versão 1.1.2 ele passa a transmitir também
+a potência agregada, quando fornecida e válida pelo LHM. A identidade deve
+corresponder a um sensor local único; leituras inválidas ou antigas são rejeitadas.
+`scripts/Build.ps1 -SkipRestore`: compilação bem-sucedida e 74 testes aprovados;
+NU1900 indica indisponibilidade da consulta online de vulnerabilidades NuGet.
+O teste com potência real da CPU e instalação da nova tarefa permanecem pendentes.
+

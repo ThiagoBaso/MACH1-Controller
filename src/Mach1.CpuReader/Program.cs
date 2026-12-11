@@ -44,12 +44,13 @@ try
             foreach (var cpu in computer.Hardware.Where(h => h.HardwareType == HardwareType.Cpu))
             {
                 cpu.Update();
-                foreach (var sensor in cpu.Sensors.Where(s => s.SensorType == SensorType.Temperature))
+                foreach (var sensor in cpu.Sensors.Where(s => s.SensorType is SensorType.Temperature or SensorType.Power))
                     rows.Add(new(new("lhm:" + sensor.Identifier, "lhm:" + cpu.Identifier, cpu.Name,
-                        sensor.Name, MetricKind.Temperature, "LHM"), sensor.Value, DateTimeOffset.UtcNow));
+                        sensor.Name, sensor.SensorType == SensorType.Power ? MetricKind.Power : MetricKind.Temperature, "LHM"), sensor.Value, DateTimeOffset.UtcNow));
             }
             var selected = CpuSensorFilter.Apply(rows);
-            var reading = selected.Count == 1 && selected[0].IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)) ? selected[0] : null;
+            var reading = selected.Where(r => r.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5))).ToArray();
+            if (!CpuTelemetry.Valid(reading, DateTimeOffset.UtcNow)) reading = [];
             var bytes = JsonSerializer.SerializeToUtf8Bytes(reading);
             if (bytes.Length > 4096) return 4;
             await pipe.WriteAsync(BitConverter.GetBytes(bytes.Length));

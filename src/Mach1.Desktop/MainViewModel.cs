@@ -306,8 +306,10 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             catch (Exception ex) { Status = "Display indisponível. Verifique a conexão e feche o MACH1 DIG."; _log.Write("hardware.start_failed", ex); }
         }
         else if (!_offline && File.Exists(_faultFile)) { _hardwareFault = true; Status = "Display bloqueado após falha. Use Recuperar conexão."; }
-        if (!_offline && NeedsCpuAuthorization && CurrentDefinition is { } startupProfile &&
-            new[] { startupProfile.Bar, startupProfile.Top, startupProfile.Bottom }.Any(b => b.Kind == MetricKind.Temperature && b.SensorId.StartsWith("lhm:", StringComparison.Ordinal)))
+        if (!_offline && _realSensors && CurrentDefinition is { } startupProfile &&
+            new[] { startupProfile.Bar, startupProfile.Top, startupProfile.Bottom }.Any(b =>
+                (b.Kind is MetricKind.Temperature or MetricKind.Power) && b.SensorId.StartsWith("lhm:", StringComparison.Ordinal) &&
+                !_readings.Any(r => r.Sensor.Id == b.SensorId && r.Sensor.Kind == b.Kind && r.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)))))
         {
             try
             {
@@ -356,16 +358,10 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                 {
                     _readings = await Task.Run(() => _provider.ReadAsync(_stop.Token), _stop.Token);
                     var privilegedCpu = _realSensors ? _cpuHelper?.Current : null;
-                    if (privilegedCpu is not null && privilegedCpu.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)))
+                    if (privilegedCpu is { Count: > 0 } && CpuTelemetry.Valid(privilegedCpu, DateTimeOffset.UtcNow))
                     {
-                        var matching = _readings.Count(r => r.Sensor.Id == privilegedCpu.Sensor.Id && r.Sensor.Kind == MetricKind.Temperature);
-                        // Identity must match the ordinary provider; never guess across CPUs.
-                        if (matching == 1)
-                        {
-                            _readings = _readings.Select(r => r.Sensor.Id == privilegedCpu.Sensor.Id && r.Sensor.Kind == MetricKind.Temperature ? privilegedCpu : r).ToArray();
-                            SensorStatus = "CPU · leitura protegida ativa · GPUs via NVML";
-                        }
-                        else SensorStatus = "CPU autorizada, mas a identidade não coincide com o sensor local; leitura bloqueada.";
+                        _readings = CpuTelemetry.Merge(_readings, privilegedCpu, DateTimeOffset.UtcNow);
+                        SensorStatus = "CPU · leitura protegida ativa · GPUs via NVML";
                     }
                     else SensorStatus = _cpuHelper is null ? _provider.Status : "Aguardando temperatura da CPU autorizada; sem leitura antiga ou substituição por zero.";
                 }
@@ -678,7 +674,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         var dialog = new SaveFileDialog { Filter = "Relatório de texto|*.txt", FileName = "mach1-diagnostic.txt" };
         if (dialog.ShowDialog() != true) return;
         // No raw paths, UUID, PCI identifiers, process names or exception messages.
-        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.1\n{DateTimeOffset.UtcNow:O}\n" +
+        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.2\n{DateTimeOffset.UtcNow:O}\n" +
             $"Modo: {Mode}\nBloqueado: {_queue.Faulted}\nSensores: {_readings.Count}\nFonte real: {_realSensors}\n" +
             $"Leituras válidas: {_readings.Count(r => r.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)))}\n" +
             "Relatório sem identificadores de hardware, caminhos locais ou capturas USB.\n");

@@ -2,8 +2,8 @@ param([Parameter(Mandatory=$true)][string]$SourceDirectory,
       [Parameter(Mandatory=$true)][string]$ManifestFile,
       [Parameter(Mandatory=$true)][string]$ResultFile)
 $ErrorActionPreference = 'Stop'
-$taskName = 'MACH1DisplayControllerCpuReader'
-$installRoot = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MACH1DisplayController'
+$taskName = 'MACH1DisplayControllerCpuReaderV2'
+$installRoot = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MACH1DisplayControllerCpuV2'
 $target = Join-Path $installRoot 'CpuReader'
 $registered = $null
 try {
@@ -47,7 +47,7 @@ try {
     & icacls.exe $installRoot /setowner '*S-1-5-32-544' /T /C | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Não foi possível definir os proprietários dos arquivos.' }
     $definition = $scheduler.NewTask(0)
-    $definition.RegistrationInfo.Description = 'Leitor de temperatura da CPU para MACH1 Display Controller; somente leitura, sem HID.'
+    $definition.RegistrationInfo.Description = 'Leitor de temperatura e potência da CPU para MACH1 Display Controller; somente leitura, sem HID.'
     $definition.Principal.UserId = $sid
     $definition.Principal.LogonType = 3 # interactive token; no stored password
     $definition.Principal.RunLevel = 1 # highest, for PawnIO
