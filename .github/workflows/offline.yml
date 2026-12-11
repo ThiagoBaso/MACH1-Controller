@@ -1,0 +1,39 @@
+name: Windows offline validation
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build and fake-only tests
+        shell: pwsh
+        run: ./scripts/Build.ps1
+      - name: WPF fake-only smoke
+        shell: pwsh
+        run: ./scripts/Smoke.ps1
+      - name: Reference integrity
+        shell: pwsh
+        run: ./scripts/Verify-References.ps1
+      - name: Publish
+        shell: pwsh
+        run: ./scripts/Publish.ps1 -SkipBuild
+      - name: Installer (build only, never install)
+        shell: pwsh
+        run: ./scripts/Installer.ps1 -SkipPublish
+      - name: Inspect package (read only)
+        shell: pwsh
+        run: ./scripts/Verify-Package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MACH1-Display-Controller-win-x64
+          path: |
+            artifacts/*.zip
+            artifacts/*.msi
+            artifacts/test-results/*.trx
+            artifacts/installer-build.log
+            artifacts/SHA256SUMS.txt

@@ -1,0 +1,329 @@
+"""MACH1 Echo Digital P50i DIG — monitor em tempo real (Windows).
+
+Leituras:
+  CPU: LibreHardwareMonitor, servidor HTTP local /data.json.
+  GPU: NVIDIA NVML (pacote nvidia-ml-py).
+
+Escrita:
+  HID 1A2C:4D84, interface 1, colecao FF01/Col07, Feature Report 0x07
+  de 64 bytes. Estrutura dos algarismos validada no dispositivo pelo usuario.
+
+Nao modifica firmware, drivers, protecao ou velocidade do ventilador.
+Execute com o programa MACH1 DIG fechado (inclusive na bandeja).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+import time
+from dataclasses import dataclass
+from typing import Any
+from urllib import error, request
+
+VID = 0x1A2C
+PID = 0x4D84
+REPORT_ID = 0x07
+REPORT_BYTES = 64
+
+
+class MonitorError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Reading:
+    label: str
+    temperature_c: float
+    watts: float
+
+
+def encode_digits(value: float, metric: str) -> bytes:
+    if not math.isfinite(value) or not (0 <= value <= 999.49):
+        raise MonitorError(f"{metric}: valor fora do intervalo do visor (0..999): {value!r}")
+    number = int(math.floor(value + 0.5))
+    return bytes((number // 100, (number // 10) % 10, number % 10))
+
+
+def build_report(reading: Reading) -> bytes:
+    # Formato comprovado: 07 TTT 30 WWW + 56 bytes em zero.
+    data = bytearray([REPORT_ID, 0, 0, 0, 0x30, 0, 0, 0] + [0] * 56)
+    data[1:4] = encode_digits(reading.temperature_c, "Temperatura")
+    data[5:8] = encode_digits(reading.watts, "Potencia")
+    assert len(data) == REPORT_BYTES
+    return bytes(data)
+
+
+class Display:
+    def __init__(self):
+        self._device = None
+
+    def __enter__(self):
+        try:
+            import hid
+        except ImportError as exc:
+            raise MonitorError("Falta hidapi. Instale: py -3.14 -m pip install hidapi") from exc
+        matches = [
+            item for item in hid.enumerate(VID, PID)
+            if item.get("usage_page") == 0xFF01
+            and item.get("usage") == 1
+            and item.get("interface_number") == 1
+            and b"col07" in item.get("path", b"").lower()
+        ]
+        if len(matches) != 1:
+            raise MonitorError(f"Colecao HID FF01/Col07 nao encontrada de forma unica: {len(matches)}. ")
+        self._device = hid.device()
+        try:
+            self._device.open_path(matches[0]["path"])
+        except Exception as exc:
+            self._device.close()
+            self._device = None
+            raise MonitorError("Nao foi possivel abrir o HID. Feche o MACH1 DIG completamente.") from exc
+        return self
+
+    def send(self, reading: Reading):
+        packet = build_report(reading)
+        count = self._device.send_feature_report(packet)
+        if count != len(packet):
+            raise MonitorError(f"Envio HID incompleto: {count}/{len(packet)} bytes")
+
+    def __exit__(self, exc_type, exc_value, exc_tb):
+        if self._device is not None:
+            self._device.close()
+            self._device = None
+
+
+def walk_nodes(node: Any, parents: tuple[str, ...] = ()):
+    if isinstance(node, list):
+        for entry in node:
+            yield from walk_nodes(entry, parents)
+    elif isinstance(node, dict):
+        label = str(node.get("Text") or node.get("Name") or "").strip()
+        path = parents + ((label,) if label else ())
+        if node.get("Value") is not None:
+            yield path, str(node.get("Value")), str(node.get("Type") or "")
+        for child in node.get("Children", []):
+            yield from walk_nodes(child, path)
+
+
+def parse_numeric(raw: str) -> float | None:
+    match = re.search(r"[-+]?\d+(?:[.,]\d+)?", raw)
+    return float(match.group(0).replace(",", ".")) if match else None
+
+
+def read_cpu_json(url: str, timeout: float = 2.0) -> Any:
+    if not (url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:")):
+        raise MonitorError("Por seguranca, use apenas URL do LibreHardwareMonitor local (localhost/127.0.0.1).")
+    try:
+        with request.urlopen(url, timeout=timeout) as response:
+            return json.load(response)
+    except (error.HTTPError, error.URLError, TimeoutError, ValueError) as exc:
+        raise MonitorError(
+            "Nao consegui acessar LibreHardwareMonitor. Abra o app e ative "
+            "Options > Remote Web Server (porta padrao 8085). "
+            f"Endereco consultado: {url}"
+        ) from exc
+
+
+def cpu_sensor_candidates(tree: Any) -> list[tuple[str, str, float, str]]:
+    sensors = []
+    for path, raw_value, sensor_type in walk_nodes(tree):
+        path_text = " / ".join(path)
+        ancestor = " / ".join(path[:-1]).lower()
+        # Evita coletar sensores de GPU, discos etc.
+        if "gpu" in ancestor or "nvidia" in ancestor or "radeon" in ancestor:
+            continue
+        is_cpu = bool(re.search(r"\b(cpu|processor|intel\s+(?:core|pentium|celeron)|amd\s+(?:ryzen|threadripper))\b", path_text.lower()))
+        if not is_cpu:
+            continue
+        value = parse_numeric(raw_value)
+        if value is None or not math.isfinite(value):
+            continue
+        unit_type = sensor_type.lower()
+        if "°c" in raw_value.lower() or "temperature" in unit_type or "temperature" in ancestor or "temperatura" in ancestor:
+            kind = "temp"
+        elif re.search(r"\bw\b", raw_value.lower()) or "power" in unit_type or "power" in ancestor or "potencia" in ancestor:
+            kind = "power"
+        else:
+            continue
+        sensors.append((kind, path_text, value, raw_value))
+    return sensors
+
+
+def select_cpu_reading(tree: Any, temp_contains: str = "", power_contains: str = "") -> Reading:
+    sensors = cpu_sensor_candidates(tree)
+
+    def find(kind: str, override: str):
+        relevant = [s for s in sensors if s[0] == kind]
+        if override:
+            relevant = [s for s in relevant if override.lower() in s[1].lower()]
+            if not relevant:
+                raise MonitorError(f"Sensor {kind!r} contendo {override!r} nao encontrado. Use --list-cpu.")
+        if not relevant:
+            raise MonitorError(f"Nenhum sensor de CPU do tipo {kind!r} encontrado. Use --list-cpu.")
+
+        def priority(row):
+            path = row[1].lower()
+            name = path.rsplit(" / ", 1)[-1]
+            if "cpu package" in name or name == "package":
+                return 0
+            if kind == "temp" and ("tctl/tdie" in name or "cpu tdie" in name):
+                return 1
+            if kind == "power" and "cpu" in name and "cores" in name:
+                return 2
+            if kind == "temp" and "cpu" in name and "core" in name:
+                return 2
+            return 10
+
+        return min(relevant, key=priority)
+
+    temp = find("temp", temp_contains)
+    power = find("power", power_contains)
+    return Reading("CPU", temp[2], power[2])
+
+
+class GpuSensors:
+    def __init__(self):
+        try:
+            import pynvml
+        except ImportError as exc:
+            raise MonitorError("Falta nvidia-ml-py. Instale: py -3.14 -m pip install nvidia-ml-py") from exc
+        self.nvml = pynvml
+        try:
+            self.nvml.nvmlInit()
+            self.gpus = [self.nvml.nvmlDeviceGetHandleByIndex(i) for i in range(self.nvml.nvmlDeviceGetCount())]
+        except Exception as exc:
+            raise MonitorError("NVML indisponivel. Confira o driver NVIDIA instalado.") from exc
+
+    def names(self) -> list[str]:
+        names = []
+        for i, handle in enumerate(self.gpus):
+            name = self.nvml.nvmlDeviceGetName(handle)
+            if isinstance(name, bytes):
+                name = name.decode("utf-8", "replace")
+            names.append(f"GPU{i}: {name}")
+        return names
+
+    def read(self, index: int) -> Reading:
+        if index < 0 or index >= len(self.gpus):
+            raise MonitorError(f"GPU{index} inexistente. GPUs detectadas: {len(self.gpus)}")
+        try:
+            handle = self.gpus[index]
+            temperature = self.nvml.nvmlDeviceGetTemperature(handle, self.nvml.NVML_TEMPERATURE_GPU)
+            power = self.nvml.nvmlDeviceGetPowerUsage(handle) / 1000.0
+            return Reading(f"GPU{index}", float(temperature), float(power))
+        except self.nvml.NVMLError as exc:
+            raise MonitorError(f"GPU{index}: nao foi possivel ler temperatura ou potencia ({exc})") from exc
+
+    def close(self):
+        self.nvml.nvmlShutdown()
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="MACH1 Display Controller — CPU/GPU em tempo real")
+    p.add_argument("--mode", choices=["cpu", "gpu0", "gpu1", "cycle"], default="cpu",
+                   help="Qual hardware mostrar no painel (padrao: cpu)")
+    p.add_argument("--interval", type=float, default=1.0, help="Segundos entre atualizacoes, minimo 0.5")
+    p.add_argument("--cycle-seconds", type=float, default=5.0, help="Tempo por hardware em modo cycle")
+    p.add_argument("--cycle-sources", default="cpu,gpu0,gpu1", help="Fontes do ciclo, separadas por virgula")
+    p.add_argument("--url", default="http://127.0.0.1:8085/data.json", help="URL local do LibreHardwareMonitor")
+    p.add_argument("--cpu-temp-match", default="", help="Trecho do caminho do sensor de temperatura CPU")
+    p.add_argument("--cpu-power-match", default="", help="Trecho do caminho do sensor de potencia CPU")
+    p.add_argument("--list-cpu", action="store_true", help="Listar sensores de CPU do LibreHardwareMonitor")
+    p.add_argument("--list-gpus", action="store_true", help="Listar GPUs por indice NVML")
+    p.add_argument("--dry-run", action="store_true", help="Mostrar dados e pacotes sem abrir nem atualizar o HID")
+    p.add_argument("--once", action="store_true", help="Executar somente uma atualizacao")
+    args = p.parse_args()
+
+    if args.interval < 0.5 or args.cycle_seconds < 1.0:
+        p.error("--interval >= 0.5 e --cycle-seconds >= 1.0 sao obrigatorios")
+    if sys.platform != "win32" and not (args.dry_run or args.list_cpu):
+        p.error("O controle do display e o NVML foram preparados para Windows")
+
+    if args.list_cpu:
+        sensors = cpu_sensor_candidates(read_cpu_json(args.url))
+        if not sensors:
+            print("Nenhum sensor de CPU encontrado. Verifique as opcoes do LibreHardwareMonitor.")
+            return 2
+        for kind, name, value, raw in sensors:
+            print(f"{kind:5} {raw:>12}  {name}")
+        return 0
+
+    sources = [args.mode] if args.mode != "cycle" else [s.strip().lower() for s in args.cycle_sources.split(",")]
+    if not sources or any(s not in ("cpu", "gpu0", "gpu1") for s in sources):
+        p.error("--cycle-sources deve conter apenas cpu,gpu0,gpu1, sem repeticoes invalidas")
+
+    needs_gpu = args.list_gpus or any(s.startswith("gpu") for s in sources)
+    gpu = GpuSensors() if needs_gpu else None
+    try:
+        if args.list_gpus:
+            for line in gpu.names():
+                print(line)
+            return 0
+
+        if gpu:
+            print("GPUs NVML: " + " | ".join(gpu.names()))
+
+        def get_reading(source: str) -> Reading:
+            if source == "cpu":
+                return select_cpu_reading(read_cpu_json(args.url), args.cpu_temp_match, args.cpu_power_match)
+            return gpu.read(int(source[-1]))
+
+        # Verifica sensor antes de qualquer escrita no HID.
+        initial = get_reading(sources[0])
+        build_report(initial)
+        print(f"Primeira leitura: {initial.label}: {initial.temperature_c:.1f} °C / {initial.watts:.1f} W")
+        if args.dry_run:
+            print("MODO TESTE: nenhum pacote sera enviado ao USB.")
+        else:
+            print("IMPORTANTE: feche o MACH1 DIG (inclusive na bandeja) antes de iniciar.")
+        print("Pressione Ctrl+C para encerrar.")
+
+        class NullDisplay:
+            def __enter__(self): return self
+            def __exit__(self, *_): return None
+            def send(self, _): return None
+
+        display = NullDisplay() if args.dry_run else Display()
+        with display:
+            start = time.monotonic()
+            previous_source = None
+            while True:
+                elapsed = time.monotonic() - start
+                idx = int(elapsed // args.cycle_seconds) % len(sources) if args.mode == "cycle" else 0
+                source = sources[idx]
+                try:
+                    reading = initial if previous_source is None else get_reading(source)
+                    report = build_report(reading)
+                    display.send(reading)
+                    timestamp = time.strftime("%H:%M:%S")
+                    print(f"[{timestamp}] {reading.label:5} | {reading.temperature_c:5.1f} °C | {reading.watts:6.1f} W | "
+                          f"HID: {report[:8].hex(' ').upper()}" + (" (simulado, sem envio)" if args.dry_run else ""), flush=True)
+                except MonitorError as exc:
+                    # Nunca substitui sensor ausente por valores inventados.
+                    print(f"AVISO: {exc} — nenhuma atualizacao enviada neste ciclo.", file=sys.stderr, flush=True)
+                if args.once:
+                    break
+                previous_source = source
+                time.sleep(args.interval)
+    finally:
+        if gpu is not None:
+            gpu.close()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\nEncerrado pelo usuario. Interface HID liberada.")
+        sys.exit(0)
+    except MonitorError as exc:
+        print(f"ERRO: {exc}", file=sys.stderr)
+        sys.exit(2)
+    except OSError as exc:
+        print(f"ERRO de sistema/HID: {exc}", file=sys.stderr)
+        sys.exit(3)

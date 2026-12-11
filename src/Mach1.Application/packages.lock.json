@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "mach1.core": {
+        "type": "Project"
+      },
+      "mach1.hid": {
+        "type": "Project",
+        "dependencies": {
+          "Mach1.Core": "[1.0.2, )"
+        }
+      }
+    },
+    "net10.0/win-x64": {}
+  }
+}
