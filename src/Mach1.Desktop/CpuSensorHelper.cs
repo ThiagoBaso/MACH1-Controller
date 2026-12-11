@@ -10,7 +10,7 @@ using Mach1.Sensors;
 namespace Mach1.Desktop;
 
 /// <summary>One-way CPU telemetry from an explicitly elevated child; no HID API or commands.</summary>
-internal sealed class CpuSensorHelper : IAsyncDisposable
+internal sealed class CpuSensorHelper : ICpuSensorReader
 {
     private readonly NamedPipeServerStream _pipe;
     private readonly Process _process;

@@ -49,7 +49,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     private bool _displayOff;
     private bool _realSensors;
     private bool _disposing;
-    private CpuSensorHelper? _cpuHelper;
+    private ICpuSensorReader? _cpuHelper;
     private bool _hardwareFault;
     private readonly string _faultFile;
     private string _status = "Bem-vindo. Simulação ativa; nenhum acesso HID autorizado.";
@@ -161,8 +161,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                 var draft = new DisplayProfile { Bar = Binding(BarPicker), Top = Binding(TopPicker), Bottom = Binding(BottomPicker),
                     Unit = ProfileUnit, BarMin = double.Parse(BarMin, CultureInfo.InvariantCulture), BarMax = double.Parse(BarMax, CultureInfo.InvariantCulture) };
                 var result = ProfileEvaluator.Evaluate(draft, _readings, DateTimeOffset.UtcNow);
-                return (result.Frame is { } f ? $"Prévia: {DisplayEncoder.Round(f.Top):D3} / {DisplayEncoder.Round(f.Bottom):D3} · barra {f.BarLevel:X}0 · {f.Unit}" : result.Message) +
-                    (draft.Top.SensorId == draft.Bottom.SensorId ? " Os dois números usam o mesmo sensor." : "");
+                return result.Frame is { } f ? $"Prévia: {DisplayEncoder.Round(f.Top):D3} / {DisplayEncoder.Round(f.Bottom):D3} · barra {f.BarLevel:X}0 · {f.Unit}" : result.Message;
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException or OverflowException) { return "Prévia da edição: selecione os três sensores e uma faixa válida."; }
         }
@@ -293,6 +292,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         UpdateCatalog();
         if (!File.Exists(_store.FilePath)) _config = _config with { Profiles = Presets.Create(Catalog.ToArray()) };
         LoadConfigurationIntoView();
+        if (!_offline && _store.LastWarning is null) await BindLegacyProfilesAsync();
         if (_store.LastWarning is { } warning) Status = warning;
         if (StartupPolicy.MayOpenDisplay(_offline, _store.LastWarning is not null, File.Exists(_faultFile)))
         {
@@ -309,7 +309,15 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         if (!_offline && NeedsCpuAuthorization && CurrentDefinition is { } startupProfile &&
             new[] { startupProfile.Bar, startupProfile.Top, startupProfile.Bottom }.Any(b => b.Kind == MetricKind.Temperature && b.SensorId.StartsWith("lhm:", StringComparison.Ordinal)))
         {
-            try { _cpuHelper = await CpuSensorHelper.StartAsync(_stop.Token); }
+            try
+            {
+                try { _cpuHelper = await TaskCpuSensorReader.StartAsync(_stop.Token); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _log.Write("cpu.task_unavailable", ex);
+                    _cpuHelper = await CpuSensorHelper.StartAsync(_stop.Token);
+                }
+            }
             catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { Status = "Leitura da CPU não autorizada pelo Windows."; }
             catch (Exception ex) when (ex is not OperationCanceledException) { _log.Write("cpu.start_failed", ex); Status = "Não foi possível iniciar o leitor de CPU."; }
         }
@@ -324,6 +332,17 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         SelectedProfile = Profiles.FirstOrDefault(p => p.Id == _config.ActiveProfileId) ?? Profiles[0];
         StartWithWindows = !_offline && WindowsIntegration.HasStartWithWindows();
         foreach (var name in new[] { nameof(RotateProfiles), nameof(StartMinimized), nameof(MinimizeToTray), nameof(CloseToTray), nameof(ClearOnExit), nameof(IntervalSeconds), nameof(StartWithWindows) }) Changed(name);
+    }
+
+    private async Task BindLegacyProfilesAsync()
+    {
+        var replacement = _config.Profiles.Select(p => LegacySensorBindings.BindAvailable(p, Catalog.ToArray())).ToList();
+        if (replacement.SequenceEqual(_config.Profiles)) return;
+        var selectedId = SelectedProfile?.Id;
+        _config = _config with { Profiles = replacement };
+        Profiles.Clear(); foreach (var profile in replacement) Profiles.Add(profile);
+        SelectedProfile = Profiles.FirstOrDefault(p => p.Id == selectedId) ?? Profiles[0];
+        await _store.SaveAsync(_config);
     }
 
     private async Task LoopAsync()
@@ -344,7 +363,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                         if (matching == 1)
                         {
                             _readings = _readings.Select(r => r.Sensor.Id == privilegedCpu.Sensor.Id && r.Sensor.Kind == MetricKind.Temperature ? privilegedCpu : r).ToArray();
-                            SensorStatus = "CPU · leitura autorizada via UAC; acesso válido nesta sessão · GPUs via NVML";
+                            SensorStatus = "CPU · leitura protegida ativa · GPUs via NVML";
                         }
                         else SensorStatus = "CPU autorizada, mas a identidade não coincide com o sensor local; leitura bloqueada.";
                     }
@@ -659,7 +678,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         var dialog = new SaveFileDialog { Filter = "Relatório de texto|*.txt", FileName = "mach1-diagnostic.txt" };
         if (dialog.ShowDialog() != true) return;
         // No raw paths, UUID, PCI identifiers, process names or exception messages.
-        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.0\n{DateTimeOffset.UtcNow:O}\n" +
+        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.1\n{DateTimeOffset.UtcNow:O}\n" +
             $"Modo: {Mode}\nBloqueado: {_queue.Faulted}\nSensores: {_readings.Count}\nFonte real: {_realSensors}\n" +
             $"Leituras válidas: {_readings.Count(r => r.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)))}\n" +
             "Relatório sem identificadores de hardware, caminhos locais ou capturas USB.\n");

@@ -79,6 +79,14 @@ public partial class App : System.Windows.Application
                 _viewModel.BottomPicker.DeviceId = "sim:gpu-b";
                 await ((AsyncCommand)_viewModel.SaveProfileCommand).ExecuteAsync();
                 await ((AsyncCommand)_viewModel.UseProfileCommand).ExecuteAsync();
+                // Exercise the actual editor path with a single GPU in all fields.
+                _viewModel.BarPicker.DeviceId = "sim:gpu-a";
+                _viewModel.TopPicker.DeviceId = "sim:gpu-a";
+                _viewModel.BottomPicker.DeviceId = "sim:gpu-a";
+                await ((AsyncCommand)_viewModel.SaveAndUseProfileCommand).ExecuteAsync();
+                if (_viewModel.SelectedProfile is not { } repeated || repeated.Bar.SensorId != "sim:gpu-a:Temperature" ||
+                    repeated.Top.SensorId != repeated.Bar.SensorId || repeated.Bottom.SensorId != repeated.Bar.SensorId)
+                    throw new InvalidOperationException("A mesma GPU não foi preservada nos três campos.");
                 await ((AsyncCommand)_viewModel.OffCommand).ExecuteAsync();
                 await Task.Delay(1200);
                 if (_viewModel.PreviewTop != "Apagado") throw new InvalidOperationException("OFF preview was overwritten.");

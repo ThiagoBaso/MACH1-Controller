@@ -172,8 +172,8 @@
       "mach1.application": {
         "type": "Project",
         "dependencies": {
-          "Mach1.Core": "[1.1.0, )",
-          "Mach1.Hid": "[1.1.0, )"
+          "Mach1.Core": "[1.1.1, )",
+          "Mach1.Hid": "[1.1.1, )"
         }
       },
       "mach1.core": {
@@ -182,14 +182,14 @@
       "mach1.hid": {
         "type": "Project",
         "dependencies": {
-          "Mach1.Core": "[1.1.0, )"
+          "Mach1.Core": "[1.1.1, )"
         }
       },
       "mach1.sensors": {
         "type": "Project",
         "dependencies": {
           "LibreHardwareMonitorLib": "[0.9.6, )",
-          "Mach1.Core": "[1.1.0, )"
+          "Mach1.Core": "[1.1.1, )"
         }
       }
     },

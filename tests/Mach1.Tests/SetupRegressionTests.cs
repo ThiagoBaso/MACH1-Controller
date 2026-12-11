@@ -76,4 +76,17 @@ public sealed class SetupRegressionTests
         Assert.DoesNotContain("reinstale", explanation, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("GPU", explanation);
     }
+
+    [Fact]
+    public void OldDemoPresetsRebindByUniqueStableIdentityAndAllowRepeatedFields()
+    {
+        var a = Gpu("nvml:uuid:GPU-3070", "RTX 3070", MetricKind.Temperature);
+        var power = Gpu("nvml:uuid:GPU-3070", "RTX 3070", MetricKind.Power);
+        var legacy = new DisplayProfile { Bar = new("sim:gpu-a:Temperature", 0), Top = new("sim:gpu-a:Temperature", 0), Bottom = new("sim:gpu-a:Power", MetricKind.Power) };
+        var migrated = LegacySensorBindings.BindAvailable(legacy, [a, power]);
+        Assert.Equal(a.Id, migrated.Bar.SensorId); Assert.Equal(a.Id, migrated.Top.SensorId); Assert.Equal(power.Id, migrated.Bottom.SensorId);
+        var realSelection = migrated with { Bar = new("previously-selected-real-id", 0) };
+        Assert.Equal(realSelection.Bar, LegacySensorBindings.BindAvailable(realSelection, [a, power]).Bar);
+        Assert.Equal(legacy.Bar, LegacySensorBindings.BindAvailable(legacy, [a, a with { Id = "another-gpu", DeviceId = "another-gpu" }]).Bar);
+    }
 }

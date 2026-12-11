@@ -1,5 +1,11 @@
 # Decisões, hipóteses e riscos
 
+- 1.1.1: usuário autorizou tarefa privilegiada CPU-only. Código de instalação
+  preparado sob demanda, sem senha, com binário protegido e validação do IPC.
+  UAC disparado pelo ambiente de desenvolvimento não apareceu ao usuário e o
+  Windows cancelou a operação: tarefa não foi instalada ou validada ao vivo.
+  Pacote inclui configuração manual e fallback de UAC por sessão. Ver docs/12.
+
 - 1.1.0: o usuário autorizou expressamente inicialização automática com sensores
   e HID reais, substituindo a escolha anterior de iniciar em simulação. O modo
   offline de teste continua sem HID nem sensores reais. Conflito com MACH1 DIG,

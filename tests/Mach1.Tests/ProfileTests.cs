@@ -25,6 +25,24 @@ public sealed class ProfileTests
     }
 
     [Theory]
+    [InlineData("uuid-a")]
+    [InlineData("uuid-b")]
+    [InlineData("cpu")]
+    public async Task AReadingCanDriveEveryDisplayField(string id)
+    {
+        var profile = Profile with { Bar = new(id, 0), Top = new(id, 0), Bottom = new(id, 0) };
+        var rows = Rows;
+        var result = ProfileEvaluator.Evaluate(profile, rows, Now);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(rows.Single(r => r.Sensor.Id == id).Value, result.Frame!.Top);
+        Assert.Equal(result.Frame.Top, result.Frame.Bottom);
+        var fake = new FakeHidTransport(); await using var queue = new SafeDisplayQueue(fake);
+        await queue.SendAsync(new DisplayCommand.Update(result.Frame), default);
+        Assert.Single(fake.Reports);
+        Assert.Equal(fake.Reports[0][1..4], fake.Reports[0][5..8]);
+    }
+
+    [Theory]
     [InlineData(null)] [InlineData(double.NaN)] [InlineData(double.PositiveInfinity)] [InlineData(-1.0)] [InlineData(131.0)]
     public void InvalidSensorBlocksWholeProfile(double? value)
     {

@@ -24,7 +24,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $ProjectRoot "artifacts/MACH1-Display-Controller-$ProductVersion-win-x64.zip"))
 try {
     $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-    foreach ($required in @('Mach1.Desktop.exe','coreclr.dll','hostfxr.dll','licenses/packages.csv','docs/HARDWARE_VALIDATION_CHECKLIST.md','docs/VALIDATION_RESULTS.md')) {
+    foreach ($required in @('Mach1.Desktop.exe','coreclr.dll','hostfxr.dll','licenses/packages.csv','docs/HARDWARE_VALIDATION_CHECKLIST.md','docs/VALIDATION_RESULTS.md','CpuSetup/scripts/Setup-CpuReader.ps1','CpuSetup/artifacts/cpu-reader/Mach1.CpuReader.exe')) {
         if ($names -notcontains $required) { throw "Missing publish file: $required" }
     }
     if ($names | Where-Object { $_ -match '(?i)(^|/)(DeviceDriver\.exe|nvml\.dll|FirmwareUpdateTool[^/]*|smoke-data|reference)(/|$)' -or $_ -match '(?i)\.py$' }) { throw 'Prohibited or development-only publish content.' }

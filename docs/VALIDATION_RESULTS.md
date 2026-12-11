@@ -1,5 +1,19 @@
 # Resultados reais — 11/12/2026
 
+## Alterações 1.1.1
+
+Build compilou a solução com leitor CPU separado. **73 testes passaram**,
+inclusive três sensores idênticos nos três campos, migração segura dos
+presets antigos e rejeição de tarefas modificadas/ACLs inseguras. O smoke WPF
+salvou e avaliou a mesma GPU na barra e nos dois campos, sem acesso a hardware.
+
+Tentativa de instalar a tarefa autorizada foi cancelada pelo Windows; o usuário
+informou que a janela UAC não apareceu. Foi conferido que pasta protegida e tarefa
+não existem. A instalação, a leitura real pela tarefa e atualização física com
+valores repetidos permanecem não verificadas. Não houve HID nesta etapa. Restore
+exibiu NU1900 por indisponibilidade temporária de auditoria NuGet nesta sessão;
+os pacotes estavam em cache e os testes concluíram. Ver docs/12.
+
 ## Alterações 1.1.0
 
 Conforme pedido posterior do usuário, o programa normal tenta iniciar sensores
