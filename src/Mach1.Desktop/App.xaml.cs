@@ -167,14 +167,19 @@ public partial class App : System.Windows.Application
             MainWindow.Closing += OnClosing;
             MainWindow.StateChanged += (_, _) => { if (_viewModel.MinimizeToTray && MainWindow.WindowState == WindowState.Minimized) MainWindow.Hide(); };
             CreateTray();
+            _viewModel.ConnectionProblem += message => _tray?.ShowBalloonTip(6000, "MACH1 · conexão", message, Forms.ToolTipIcon.Warning);
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
-            await _viewModel.InitializeAsync();
+            await _viewModel.LoadPreferencesAsync();
+            MainWindow.IsEnabled = false;
             if (!_viewModel.StartMinimized && !e.Args.Contains("--minimized")) MainWindow.Show();
+            try { await _viewModel.InitializeAsync(); }
+            finally { MainWindow.IsEnabled = true; }
         }
         catch (Exception ex)
         {
             if (_smoke) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "smoke-failure.txt"), ex.ToString()); _exit = true; Shutdown(1); return; }
-            MessageBox.Show($"Não foi possível iniciar ({ex.GetType().Name}). Verifique logs e acesso à pasta de configurações.", "MACH1", MessageBoxButton.OK, MessageBoxImage.Error);
+            new Mach1.Application.LocalLog(Path.Combine(Mach1.Application.ConfigurationStore.DefaultDirectory, "logs")).Write("startup.failed", ex);
+            MessageBox.Show($"Não foi possível iniciar: {ex.Message}\nConsulte os logs locais para os detalhes.", "MACH1", MessageBoxButton.OK, MessageBoxImage.Error);
             _exit = true; Shutdown(1);
         }
     }
@@ -235,7 +240,7 @@ public partial class App : System.Windows.Application
             catch (Exception) { ShowWindow(); }
         }));
         menu.Items.Add("Sair", null, (_, _) => Dispatcher.BeginInvoke(async () => await ExitAsync()));
-        _tray = new Forms.NotifyIcon { Text = "MACH1 Display Controller · inicia em simulação", Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+        _tray = new Forms.NotifyIcon { Text = "MACH1 Display Controller", Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
             ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => Dispatcher.BeginInvoke(ShowWindow);
     }
@@ -260,7 +265,7 @@ public partial class App : System.Windows.Application
     {
         if (_viewModel is not null && e.Mode is PowerModes.Suspend or PowerModes.Resume)
         {
-            try { await _viewModel.SuspendAsync(); }
+            try { await _viewModel.SuspendAsync(e.Mode == PowerModes.Resume); }
             catch (Exception) { ShowWindow(); }
         }
     });

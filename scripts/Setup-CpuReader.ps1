@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $packageRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$installer = Join-Path $PSScriptRoot 'Install-CpuReaderTask.ps1'
+$installedReader = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MACH1DisplayControllerCpuV2\CpuReader'
+$scriptName = if (Test-Path -LiteralPath $installedReader) { 'Update-InstalledCpuReader.ps1' } else { 'Install-CpuReaderTask.ps1' }
+$installer = Join-Path $PSScriptRoot $scriptName
 $source = Join-Path $packageRoot 'artifacts/cpu-reader'
 $manifest = Join-Path $packageRoot 'artifacts/cpu-reader-manifest.json'
 $resultDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MACH1DisplayController'
@@ -14,6 +16,6 @@ try {
     if ($process.ExitCode -ne 0) { throw "Configuração não concluída. Resultado: $result" }
     'Leitor de CPU configurado. Reinicie o MACH1 Display Controller.'
 } catch [System.ComponentModel.Win32Exception] {
-    if ($_.Exception.NativeErrorCode -eq 1223) { throw 'A confirmação UAC foi cancelada; nenhuma tarefa foi criada.' }
+    if ($_.Exception.NativeErrorCode -eq 1223) { throw 'A confirmação UAC foi cancelada; a configuração não foi alterada.' }
     throw
 }

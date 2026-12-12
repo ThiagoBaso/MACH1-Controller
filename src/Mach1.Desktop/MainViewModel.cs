@@ -51,6 +51,12 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     private bool _disposing;
     private ICpuSensorReader? _cpuHelper;
     private bool _hardwareFault;
+    private bool _preferencesLoaded;
+    private bool _automaticConnection;
+    private bool _suspended;
+    private bool _connectionFailureNotified;
+    private readonly DisplayReconnectSchedule _reconnect = new();
+    public event Action<string>? ConnectionProblem;
     private readonly string _faultFile;
     private string _status = "Bem-vindo. Simulação ativa; nenhum acesso HID autorizado.";
     private string _lastError = "";
@@ -86,7 +92,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     public string ActiveProfile { get => _activeProfile; private set => Set(ref _activeProfile, value); }
     public string LastSend { get => _lastSend; private set => Set(ref _lastSend, value); }
     public string Diagnostics { get => _diagnostics; private set => Set(ref _diagnostics, value); }
-    public string Mode => HasHidFault ? "USB bloqueado" : _queue.IsReal ? "USB conectado" : "USB indisponível";
+    public string Mode => HasHidFault ? "USB reconectando" : _queue.IsReal ? "USB conectado" : "USB indisponível";
     public bool IsHardwareAuthorized => _queue.IsReal && !HasHidFault;
     public bool HasHidFault => _queue.Faulted || _hardwareFault;
     public bool NeedsConnection => !_queue.IsReal || HasHidFault;
@@ -104,7 +110,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     {
         get
         {
-            if (HasHidFault) return "Envios bloqueados após falha. Use Recuperar conexão.";
+            if (HasHidFault) return ConnectionRetryText;
             if (!_realSensors) return "Aguardando sensores.";
             var profile = CurrentDefinition;
             if (profile is null) return "Escolha e habilite um perfil.";
@@ -115,7 +121,10 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             return _queue.IsReal ? "Perfil ativo no display." : "Aguardando conexão com o display.";
         }
     }
-    public string ConnectionTitle => HasHidFault ? "Envio bloqueado" : _queue.IsReal ? "Display conectado" : "Display indisponível";
+    private string ConnectionRetryText => _automaticConnection
+        ? $"Reconexão automática em {Math.Max(0, (int)Math.Ceiling((_reconnect.NextAttempt - DateTimeOffset.UtcNow).TotalSeconds))} s. Você também pode tentar agora."
+        : "Conexão interrompida. Use Recuperar conexão.";
+    public string ConnectionTitle => HasHidFault ? "Reconectando ao display" : _queue.IsReal ? "Display conectado" : "Display indisponível";
     public bool CanUseHardware => !_offline && _realSensors && !_queue.Faulted && CurrentDefinition is { } profile &&
         !new[] { profile.Bar, profile.Top, profile.Bottom }.Any(b => b.SensorId.StartsWith("sim:", StringComparison.Ordinal)) &&
         ProfileEvaluator.Evaluate(profile, _readings, DateTimeOffset.UtcNow).Success;
@@ -125,7 +134,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     }) : "Nenhum perfil habilitado";
     private string DescribeBinding(string role, SensorBinding binding) => role + " · " +
         (Catalog.FirstOrDefault(s => s.Id == binding.SensorId)?.Label ?? (binding.SensorId.StartsWith("sim:", StringComparison.Ordinal) ? "vínculo de exemplo indisponível na fonte atual" : "sensor não vinculado à fonte atual"));
-    public string DisplayState => _queue.Faulted ? "Envios bloqueados por falha" : _displayOff ?
+    public string DisplayState => _queue.Faulted ? "Aguardando reconexão" : _displayOff ?
         "Comando OFF concluído · atualizações pausadas" : _continuous ? "Atualizações habilitadas" : "Atualizações pausadas · último valor pode permanecer";
     public DisplayProfile? SelectedProfile
     {
@@ -264,7 +273,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             await _control.WaitAsync();
             try
             {
-                if (_queue.Faulted) throw new InvalidOperationException("Faça recuperação manual antes de retomar.");
+                if (_automaticConnection) _reconnect.Reset();
                 _displayOff = false; _continuous = true; Status = _queue.IsReal ? "Envio real retomado" : "Prévia local retomada; USB continua desativado"; RefreshConnection();
             }
             finally { _control.Release(); }
@@ -280,9 +289,18 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         ExportDiagnosticsCommand = Command(ExportDiagnosticsAsync);
     }
 
+    public async Task LoadPreferencesAsync()
+    {
+        if (_preferencesLoaded) return;
+        _config = await _store.LoadAsync();
+        _preferencesLoaded = true;
+        LoadConfigurationIntoView();
+        Status = "Iniciando sensores e preparando conexão com o display…";
+    }
+
     public async Task InitializeAsync()
     {
-        _config = await _store.LoadAsync();
+        await LoadPreferencesAsync();
         if (!_offline)
         {
             await Task.Run(() => { _provider.Dispose(); _provider = new RealSensors(); });
@@ -294,18 +312,8 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         LoadConfigurationIntoView();
         if (!_offline && _store.LastWarning is null) await BindLegacyProfilesAsync();
         if (_store.LastWarning is { } warning) Status = warning;
-        if (StartupPolicy.MayOpenDisplay(_offline, _store.LastWarning is not null, File.Exists(_faultFile)))
-        {
-            try
-            {
-                // The user authorized automatic operation. The transport itself rechecks
-                // conflict, identity and descriptor immediately before each command.
-                await Task.Run(() => { Mach1ConflictDetector.ThrowIfConflict(); HidTargetPolicy.Select(WindowsHidDiscovery.Discover()); });
-                await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token);
-            }
-            catch (Exception ex) { Status = "Display indisponível. Verifique a conexão e feche o MACH1 DIG."; _log.Write("hardware.start_failed", ex); }
-        }
-        else if (!_offline && File.Exists(_faultFile)) { _hardwareFault = true; Status = "Display bloqueado após falha. Use Recuperar conexão."; }
+        _automaticConnection = StartupPolicy.MayOpenDisplay(_offline, _store.LastWarning is not null);
+        if (File.Exists(_faultFile)) _log.Write("hardware.legacy_fault_detected");
         if (!_offline && _realSensors && CurrentDefinition is { } startupProfile &&
             new[] { startupProfile.Bar, startupProfile.Top, startupProfile.Bottom }.Any(b =>
                 (b.Kind is MetricKind.Temperature or MetricKind.Power) && b.SensorId.StartsWith("lhm:", StringComparison.Ordinal) &&
@@ -370,6 +378,9 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                 await _control.WaitAsync(_stop.Token);
                 try
                 {
+                    if (_automaticConnection && !_suspended && _continuous && !_displayOff &&
+                        (!_queue.IsReal || HasHidFault) && _reconnect.IsDue(DateTimeOffset.UtcNow))
+                        await TryReconnectAsync();
                     var profile = _rotation.Select(_config);
                     _evaluatedProfile = profile;
                     ActiveProfile = profile?.Name ?? "Nenhum perfil habilitado";
@@ -377,7 +388,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                         ProfileEvaluator.Evaluate(profile, _readings, DateTimeOffset.UtcNow);
                     UpdatePreview(result);
                     if (_displayOff) { PreviewTop = PreviewBottom = "Apagado"; Bar = "—"; }
-                    if (_continuous && result.Frame is { } frame && !_queue.Faulted && !_hardwareFault)
+                    if (_continuous && !_suspended && result.Frame is { } frame && !_queue.Faulted && !_hardwareFault)
                     {
                         if (_queue.IsReal && !_realSensors) throw new InvalidOperationException("Hardware exige sensores reais; simulação bloqueada.");
                         var bindings = new[] { profile!.Bar, profile.Top, profile.Bottom };
@@ -387,9 +398,13 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                         await _queue.SendAsync(new DisplayCommand.Update(frame), _stop.Token,
                             () => ProfileEvaluator.Evaluate(profile, captured, DateTimeOffset.UtcNow).Success);
                         LastSend = (_queue.IsReal ? "Real: " : "Simulado: ") + _queue.LastSuccess?.ToLocalTime().ToString("HH:mm:ss");
-                        if (_queue.IsReal) LastHardwareSend = "Último envio real · " + _queue.LastSuccess?.ToLocalTime().ToString("HH:mm:ss");
+                        if (_queue.IsReal)
+                        {
+                            LastHardwareSend = "Último envio real · " + _queue.LastSuccess?.ToLocalTime().ToString("HH:mm:ss");
+                            _reconnect.Reset(); _connectionFailureNotified = false; LastError = "";
+                        }
                     }
-                    Status = HasHidFault ? "Envio bloqueado após falha. Use Recuperar conexão." : !_continuous ? "Atualizações pausadas" : !result.Success ? result.Message :
+                    Status = HasHidFault ? ConnectionRetryText : !_continuous ? "Atualizações pausadas" : !result.Success ? result.Message :
                         _queue.IsReal ? "Atualização enviada ao cooler" : _realSensors ? "Prévia com leituras reais · nenhum envio USB" : "Prévia demonstrativa · nenhum envio USB";
                     RefreshConnection();
                 }
@@ -397,15 +412,12 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
-                if (_queue.Faulted) PersistHidFault();
+                // Shutdown cancellation must not create a fault marker for the next login.
                 break;
             }
             catch (Exception ex)
             {
-                if (_queue.Faulted && !_hardwareFault)
-                {
-                    PersistHidFault();
-                }
+                if (_queue.Faulted && !_hardwareFault) ScheduleReconnect(ex);
                 HandleError(ex);
             }
             try { await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(_config.IntervalSeconds, 1, 60)), _stop.Token); }
@@ -413,11 +425,37 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         }
     }
 
-    private void PersistHidFault()
+    private void ScheduleReconnect(Exception error)
     {
         _hardwareFault = true;
-        try { Directory.CreateDirectory(Path.GetDirectoryName(_faultFile)!); File.WriteAllText(_faultFile, "HID failure: manual recovery required."); }
-        catch (Exception io) when (io is IOException or UnauthorizedAccessException) { _log.Write("hardware.latch_persist_failed", io); }
+        var delay = _reconnect.Failed(DateTimeOffset.UtcNow);
+        _log.Write("hardware.reconnect_scheduled", error);
+        LastError = $"{error.Message} Nova tentativa em {(int)delay.TotalSeconds} s.";
+        if (!_connectionFailureNotified)
+        {
+            _connectionFailureNotified = true;
+            ConnectionProblem?.Invoke("Não foi possível conectar ao display. O MACH1 tentará novamente automaticamente. Abra o app para ver os detalhes.");
+        }
+        RefreshConnection();
+    }
+
+    // Called under _control, so a manual action and the loop cannot open competing transports.
+    private async Task TryReconnectAsync()
+    {
+        if (_offline || !_realSensors || _suspended || _queue.IsBusy) return;
+        try
+        {
+            await Task.Run(() => { Mach1ConflictDetector.ThrowIfConflict(); HidTargetPolicy.Select(WindowsHidDiscovery.Discover()); }, _stop.Token);
+            await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token);
+            await _queue.RecoverAsync(_stop.Token);
+            if (File.Exists(_faultFile)) File.Delete(_faultFile);
+            _hardwareFault = false;
+            // Reset backoff only after an actual successful write, not merely discovery.
+            Status = "Dispositivo localizado. Aguardando leituras válidas para atualizar o display.";
+            _log.Write("hardware.connection_validated");
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { throw; }
+        catch (Exception ex) { ScheduleReconnect(ex); }
     }
 
     private void UpdateCatalog()
@@ -555,7 +593,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     public async Task SimulationAsync()
     {
         await _control.WaitAsync();
-        try { _continuous = false; _displayOff = false; await _queue.ChangeTransportAsync(new FakeHidTransport(), _stop.Token); Changed(nameof(Mode)); Changed(nameof(DisplayState)); }
+        try { _automaticConnection = false; _continuous = false; _displayOff = false; await _queue.ChangeTransportAsync(new FakeHidTransport(), _stop.Token); Changed(nameof(Mode)); Changed(nameof(DisplayState)); }
         finally { _control.Release(); }
         if (_cpuHelper is not null) { await _cpuHelper.DisposeAsync(); _cpuHelper = null; }
         await _sensorGate.WaitAsync();
@@ -587,9 +625,10 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         {
             RequireRealReadings();
             if (_queue.Faulted) throw new InvalidOperationException("Recuperação manual necessária antes de habilitar.");
-            if (!Confirm("Habilitar envio contínuo REAL ao cooler? Feche MACH1 DIG e confirme que aceita o teste físico. Intervalo mínimo 1 s; a primeira falha bloqueará a sessão. Não haverá elevação automática.")) return;
+            if (!Confirm("Habilitar envio contínuo REAL ao cooler? Feche MACH1 DIG e confirme que aceita o teste físico. Intervalo mínimo 1 s; falhas terão reconexão com espera progressiva. Não haverá elevação automática.")) return;
             await Task.Run(() => { Mach1ConflictDetector.ThrowIfConflict(); HidTargetPolicy.Select(WindowsHidDiscovery.Discover()); });
             await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token);
+            _automaticConnection = true; _reconnect.Reset();
             _displayOff = false; _continuous = true; Changed(nameof(Mode)); Changed(nameof(DisplayState)); _log.Write("hardware.continuous_confirmed");
         }
         finally { _control.Release(); }
@@ -603,6 +642,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             RequireRealReadings();
             if (_queue.Faulted) throw new InvalidOperationException("Recuperação manual necessária.");
             if (!Confirm("Enviar UMA atualização REAL com as leituras atuais? Feche MACH1 DIG. A rotina contínua ficará pausada após este envio. Nenhum byte experimental será usado.")) return;
+            _automaticConnection = false;
             _continuous = false;
             _displayOff = false;
             await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token); Changed(nameof(Mode));
@@ -654,17 +694,14 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
     private async Task RecoverAsync()
     {
         if (_offline) throw new InvalidOperationException("Smoke test não acessa HID.");
-        if (HasHidFault && !Confirm("Recuperar após falha HID? Confira o dispositivo e feche o MACH1 DIG antes de continuar.")) return;
+        if (_store.LastWarning is not null) throw new InvalidOperationException("Corrija as configurações antes de conectar o display.");
         await _control.WaitAsync();
         try
         {
-            _continuous = false;
-            await Task.Run(() => { Mach1ConflictDetector.ThrowIfConflict(); HidTargetPolicy.Select(WindowsHidDiscovery.Discover()); });
-            await _queue.RecoverManuallyAsync(_stop.Token);
-            await _queue.ChangeTransportAsync(new WindowsHidTransport(), _stop.Token);
-            if (File.Exists(_faultFile)) File.Delete(_faultFile);
-            _hardwareFault = false;
-            _continuous = true; RefreshConnection(); Status = "Conexão recuperada."; _log.Write("hardware.manual_recovery");
+            _automaticConnection = true; _continuous = true; _displayOff = false;
+            _reconnect.Reset();
+            await TryReconnectAsync();
+            RefreshConnection();
         }
         finally { _control.Release(); }
     }
@@ -674,18 +711,24 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
         var dialog = new SaveFileDialog { Filter = "Relatório de texto|*.txt", FileName = "mach1-diagnostic.txt" };
         if (dialog.ShowDialog() != true) return;
         // No raw paths, UUID, PCI identifiers, process names or exception messages.
-        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.2\n{DateTimeOffset.UtcNow:O}\n" +
+        await File.WriteAllTextAsync(dialog.FileName, $"MACH1 Display Controller 1.1.3\n{DateTimeOffset.UtcNow:O}\n" +
             $"Modo: {Mode}\nBloqueado: {_queue.Faulted}\nSensores: {_readings.Count}\nFonte real: {_realSensors}\n" +
             $"Leituras válidas: {_readings.Count(r => r.IsValid(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5)))}\n" +
             "Relatório sem identificadores de hardware, caminhos locais ou capturas USB.\n");
         Status = "Relatório sem identidade exportado";
     }
 
-    public async Task SuspendAsync()
+    public async Task SuspendAsync(bool resume = false)
     {
-        // Revoke real mode on suspend/resume. User must explicitly enable again.
         await _control.WaitAsync();
-        try { _continuous = false; await _queue.ChangeTransportAsync(new FakeHidTransport(), CancellationToken.None); Changed(nameof(Mode)); Status = "Suspensão/retomada: autorização HID revogada"; }
+        try
+        {
+            _suspended = !resume;
+            await _queue.ChangeTransportAsync(new FakeHidTransport(), CancellationToken.None);
+            _reconnect.Reset();
+            RefreshConnection();
+            Status = resume ? "Retomando: aguardando o dispositivo USB." : "Computador suspenso: envios pausados.";
+        }
         finally { _control.Release(); }
     }
 

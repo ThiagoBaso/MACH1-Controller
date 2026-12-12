@@ -10,12 +10,11 @@ namespace Mach1.Tests;
 public sealed class SafetyTests
 {
     [Theory]
-    [InlineData(false, false, false, true)]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, true, false, false)]
-    [InlineData(false, false, true, false)]
-    public void AutomaticStartupNeverBypassesTestModeBadSettingsOrFatalLatch(bool offline, bool invalid, bool fault, bool expected) =>
-        Assert.Equal(expected, StartupPolicy.MayOpenDisplay(offline, invalid, fault));
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AutomaticStartupRequiresNormalModeAndValidSettings(bool offline, bool invalid, bool expected) =>
+        Assert.Equal(expected, StartupPolicy.MayOpenDisplay(offline, invalid));
     private static readonly DisplayCommand Command = new DisplayCommand.Update(new(36, 4, 3, 0));
     private static HidCandidate Target => new(@"\\?\hid#vid_1a2c&pid_4d84&mi_01&col07#7&abc&0&0006#{4d1e55b2-f16f-11cf-88cb-001111000030}", 0x1A2C, 0x4D84, 0xFF01, 1, 64, true);
 

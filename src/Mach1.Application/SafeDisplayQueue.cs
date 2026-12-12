@@ -16,6 +16,7 @@ public sealed class SafeDisplayQueue(IHidTransport transport, TimeProvider? cloc
     public string Status { get; private set; } = "Simulação pronta";
     public DateTimeOffset? LastSuccess { get; private set; }
     public bool IsReal => _transport.IsReal;
+    public bool IsBusy => _transport.IsBusy;
 
     public async Task SendAsync(DisplayCommand command, CancellationToken cancellationToken, Func<bool>? stillValid = null)
     {
@@ -25,7 +26,7 @@ public sealed class SafeDisplayQueue(IHidTransport transport, TimeProvider? cloc
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (Faulted) throw new InvalidOperationException("HID bloqueado. Recuperação manual necessária.");
+            if (Faulted) throw new InvalidOperationException("HID interrompido. Aguardando uma nova conexão validada.");
             if (_lastAttempt is { } last)
             {
                 var remaining = TimeSpan.FromSeconds(1) - _clock.GetElapsedTime(last);
@@ -47,8 +48,8 @@ public sealed class SafeDisplayQueue(IHidTransport transport, TimeProvider? cloc
                 // Cancellation during an actual attempt is also uncertain: never retry automatically.
                 Faulted = true;
                 Status = ex is System.ComponentModel.Win32Exception win32
-                    ? $"Falha HID 0x{win32.NativeErrorCode:X}: envios bloqueados. Feche MACH1 DIG e verifique acesso."
-                    : $"Falha {ex.GetType().Name}: envios bloqueados; recuperação manual necessária.";
+                    ? $"Falha HID 0x{win32.NativeErrorCode:X}: envio interrompido. Verifique a conexão e o acesso ao dispositivo."
+                    : $"Falha {ex.GetType().Name}: envio interrompido; aguardando reconexão.";
                 await _transport.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
@@ -65,12 +66,14 @@ public sealed class SafeDisplayQueue(IHidTransport transport, TimeProvider? cloc
             if (_transport.IsBusy) throw new InvalidOperationException("Chamada nativa ainda pendente.");
             await _transport.DisposeAsync().ConfigureAwait(false);
             _transport = next;
-            Status = Faulted ? "Falha permanece bloqueada até recuperação manual" : next.IsReal ? "Hardware autorizado nesta sessão" : "Simulação pronta";
+            Status = Faulted ? "Aguardando recuperação da conexão" : next.IsReal ? "Hardware autorizado nesta sessão" : "Simulação pronta";
         }
         finally { _gate.Release(); }
     }
 
-    public async Task RecoverManuallyAsync(CancellationToken cancellationToken)
+    public Task RecoverManuallyAsync(CancellationToken cancellationToken) => RecoverAsync(cancellationToken);
+
+    public async Task RecoverAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -78,7 +81,7 @@ public sealed class SafeDisplayQueue(IHidTransport transport, TimeProvider? cloc
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_transport.IsBusy) throw new InvalidOperationException("Aguarde terminar a chamada nativa; não abra outra instância.");
             Faulted = false;
-            Status = "Bloqueio removido manualmente; nenhum comando enviado";
+            Status = "Conexão liberada após validação; nenhum comando enviado";
         }
         finally { _gate.Release(); }
     }

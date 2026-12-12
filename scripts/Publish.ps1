@@ -13,7 +13,7 @@ try {
         Remove-Item -LiteralPath $cpuSetup -Recurse -Force
     }
     New-Item -ItemType Directory -Force (Join-Path $cpuSetup 'scripts'),(Join-Path $cpuSetup 'artifacts') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'scripts/Install-CpuReaderTask.ps1'),(Join-Path $ProjectRoot 'scripts/Setup-CpuReader.ps1'),(Join-Path $ProjectRoot 'scripts/Configurar leitor da CPU.cmd') -Destination (Join-Path $cpuSetup 'scripts')
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'scripts/Install-CpuReaderTask.ps1'),(Join-Path $ProjectRoot 'scripts/Update-InstalledCpuReader.ps1'),(Join-Path $ProjectRoot 'scripts/Setup-CpuReader.ps1'),(Join-Path $ProjectRoot 'scripts/Configurar leitor da CPU.cmd') -Destination (Join-Path $cpuSetup 'scripts')
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'artifacts/cpu-reader') -Destination (Join-Path $cpuSetup 'artifacts/cpu-reader') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'artifacts/cpu-reader-manifest.json') -Destination (Join-Path $cpuSetup 'artifacts')
     Copy-Item -LiteralPath README.md -Destination artifacts/publish/win-x64/README.md

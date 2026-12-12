@@ -56,7 +56,7 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Fact]
-    public void LogsRotateAndNeverIncludeExceptionPayloadOrUsbBytes()
+    public void LogsRotateAndRedactPrivatePaths()
     {
         Directory.CreateDirectory(_directory); var log = new LocalLog(_directory);
         var path = Path.Combine(_directory, "controller.log");

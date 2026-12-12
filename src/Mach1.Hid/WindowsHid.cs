@@ -100,6 +100,13 @@ public static class WindowsHidDiscovery
 
 public static class Mach1ConflictDetector
 {
+    public static bool IsConflictProcessName(string name) =>
+        name.Equals("DeviceDriver", StringComparison.OrdinalIgnoreCase) ||
+        (name.Contains("mach1", StringComparison.OrdinalIgnoreCase) &&
+         !name.Equals("Mach1.CpuReader", StringComparison.OrdinalIgnoreCase) &&
+         !name.StartsWith("Mach1.Desktop", StringComparison.OrdinalIgnoreCase) &&
+         !name.StartsWith("Mach1.Tests", StringComparison.OrdinalIgnoreCase));
+
     public static IReadOnlyList<string> Find()
     {
         var names = new List<string>();
@@ -110,10 +117,7 @@ public static class Mach1ConflictDetector
                 try
                 {
                     var name = process.ProcessName;
-                    if (name.Contains("mach1", StringComparison.OrdinalIgnoreCase) &&
-                        !name.StartsWith("Mach1.Desktop", StringComparison.OrdinalIgnoreCase) &&
-                        !name.StartsWith("Mach1.Tests", StringComparison.OrdinalIgnoreCase) ||
-                        name.Equals("DeviceDriver", StringComparison.OrdinalIgnoreCase)) names.Add(name);
+                    if (IsConflictProcessName(name)) names.Add(name);
                 }
                 catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
             }
@@ -136,7 +140,7 @@ public sealed class WindowsHidTransport : IHidTransport
 
     public async Task SendAsync(DisplayCommand command, CancellationToken cancellationToken)
     {
-        if (_retired) throw new InvalidOperationException("Transporte desativado; reative manualmente após recuperação.");
+        if (_retired) throw new InvalidOperationException("Transporte desativado; aguarde a reconexão.");
         if (IsBusy) throw new InvalidOperationException("Chamada HID pendente.");
         var report = DisplayEncoder.Encode(command);
         cancellationToken.ThrowIfCancellationRequested();
