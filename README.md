@@ -1,156 +1,191 @@
 # MACH1 Display Controller
 
-Aplicativo Windows 10/11 x64 em C#/.NET 10 LTS, WPF e MVVM para o display
-do MACH1 Echo Digital P50i DIG. Controla números, barra segura e °C/°F.
-Não controla fan, firmware, RGB, letras ou imagens.
+**Monitoramento de hardware no display do seu cooler, do seu jeito.**
 
-Versão atual: **1.1.2**. Por escolha expressa do usuário, ao iniciar o aplicativo
-lê sensores reais e tenta aplicar o perfil salvo ao display automaticamente.
-Build, testes e smoke continuam usando exclusivamente simulação e não enviam HID.
-O produto não precisa do MACH1 DIG, Python nem servidor HTTP LHM.
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)](https://www.microsoft.com/windows/)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![Interface](https://img.shields.io/badge/Interface-WPF%20%2B%20MVVM-5C2D91)](src/Mach1.Desktop/)
+[![Build](https://github.com/ThiagoBaso/MACH1-Controller/actions/workflows/offline.yml/badge.svg)](https://github.com/ThiagoBaso/MACH1-Controller/actions/workflows/offline.yml)
+[![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-green)](LICENSE)
 
-## Usar
+O **MACH1 Display Controller** é uma aplicação para Windows que substitui o
+software original no controle do display do **MACH1 Echo Digital P50i DIG**.
+Ela lê informações da CPU e de GPUs NVIDIA e permite escolher o que aparece em
+cada parte do visor, com perfis salvos e alternância automática.
 
-1. Execute `Mach1.Desktop.exe` na pasta publicada (no checkout,
-   `artifacts/publish/win-x64/`) ou instale o MSI
-   versionado em `artifacts/`. A publicação é self-contained, sem exigir .NET instalado.
-2. Visão geral mostra leituras, estado do USB, perfil e último envio real.
-   O envio começa automaticamente somente após validar dispositivo e sensores.
-3. Perfis permite criar, editar, excluir, favoritar, ordenar, escolher sensores
-   independentes e configurar duração/unidade. Use **Salvar perfil** e **Usar**.
-   Para vincular rapidamente, escolha o modelo (misto/CPU/GPU), pressione
-   **Preencher vínculos**, revise os três sensores e use **Salvar e usar perfil**.
-   Cada campo possui dois seletores: tipo de métrica (temperatura, W ou %) e
-   dispositivo. O preenchimento edita os campos; a prévia não transmite dados.
-   Ative alternância e salve preferências
-   para rodar os perfis habilitados na ordem da lista.
-4. Os sensores reais são iniciados automaticamente. Se o perfil usar CPU e o
-   acesso normal não fornecer temperatura, o Windows solicitará UAC para um
-   processo auxiliar exclusivo da CPU. A janela principal não é elevada.
-   Sem autorização UAC, o perfil que depende da CPU aguarda leitura válida.
-5. Em Perfis, gere presets dos sensores atuais ou revincule cada campo. Preset
-   misto: barra CPU, número superior RTX 3070, inferior RTX 3060 Ti. GPU é
-   persistida por UUID ou PCI, nunca GPU0/GPU1. Seleção ambígua permanece sem vínculo.
-6. Feche o MACH1 DIG, inclusive na bandeja. Falhas de HID bloqueiam envios e
-   exigem recuperação manual; o dispositivo e a integridade das leituras são
-   verificados antes do envio. Consulte o [checklist](docs/HARDWARE_VALIDATION_CHECKLIST.md).
+O projeto combina uma interface desktop com leitura de sensores, comunicação
+USB HID e análise do protocolo do dispositivo. Foi desenvolvido de forma
+independente e não é um produto oficial da MACH1.
 
-O ícone inferior **W permanece fixo**, inclusive se você exibir temperatura.
-O layout da prévia é indicativo: não foram fornecidas imagem ou medidas do painel.
-A barra limita em 0x30/0x40/0x50 e pode saturar. Não existe modo experimental
-acima de 0x50. Sensores ausentes, inválidos, antigos ou duplicados bloqueiam
-atualização do perfil; o último valor físico pode permanecer no painel.
+> **Escopo:** o aplicativo controla o display. Ele não altera a velocidade da
+> ventoinha, curvas de fan, RGB ou firmware e não exibe imagens no painel.
 
-## Bandeja, início e configuração
+## O que é possível fazer
 
-Minimizar e fechar para bandeja são configuráveis. No menu da bandeja,
-**Sair** encerra e libera recursos; segunda instância traz a janela existente.
-Iniciar minimizado funciona por preferência ou `--minimized`.
+- **Escolher o que aparece:** configure separadamente a barra, o número superior
+  e o número inferior, selecionando a métrica e o dispositivo em cada campo.
+- **Acompanhar o hardware:** use temperatura (°C), potência (W) ou utilização
+  (%), conforme os sensores disponíveis no computador.
+- **Criar perfis:** salve combinações para CPU, GPU ou uma visão mista; organize,
+  favorite e alterne entre perfis habilitados por intervalos definidos.
+- **Identificar GPUs:** placas NVIDIA são vinculadas por identidade estável
+  (UUID ou PCI), sem depender da ordem de enumeração.
+- **Manter o app por perto:** use a bandeja do Windows, inicie minimizado e,
+  se desejar, configure a abertura após o login.
+- **Acompanhar o estado:** consulte a prévia do visor, as leituras disponíveis,
+  a conexão USB e mensagens de erro na interface.
 
-Iniciar com Windows é opt-in: marque a opção e pressione **Aplicar início com
-Windows**, aceitando a confirmação. Usa somente HKCU Run após login, sem tarefa
-agendada nem serviço. Importar JSON não registra inicialização. Conforme a
-configuração do PawnIO, o Windows ainda pode pedir UAC ao abrir para leitura da CPU.
+O desenvolvimento foi realizado com um computador equipado com Intel Core
+i5-12400F, RTX 3070 e RTX 3060 Ti. As opções disponíveis variam de acordo com
+o hardware, os drivers e os sensores acessíveis em cada máquina.
 
-### Leitor de CPU sem UAC repetido
+## Como funciona
 
-A versão 1.1.2 inclui um leitor CPU separado e uma configuração opcional de
-tarefa sob demanda. Para configurá-la, feche o aplicativo, abra a pasta de
-instalação (`%LOCALAPPDATA%\Programs\MACH1 Display Controller`), entre em
-`CpuSetup\scripts` e execute **Configurar leitor da CPU.cmd**. Confirme o UAC
-do Windows. A tarefa executa somente o leitor fixo, instalado em `Program Files`;
-ela não transmite HID nem registra início do aplicativo no login. A leitura
-funciona apenas na sessão interativa do usuário configurado. O programa valida
-a definição e permissões da tarefa e a origem do processo antes de aceitar dados.
+```mermaid
+flowchart LR
+    CPU["CPU · LibreHardwareMonitor"] --> S["Leitura de sensores"]
+    GPU["GPUs NVIDIA · NVML"] --> S
+    S --> P["Perfil: barra + dois números"]
+    P --> V["Validação das leituras"]
+    V --> E["Codificador HID"]
+    E --> Q["Fila de envio USB"]
+    Q --> D["Display MACH1"]
+    P --> UI["Interface WPF · prévia e configuração"]
+```
 
-O leitor preparado e a instalação ainda precisam de validação completa no
-computador de destino. Se a tarefa não estiver disponível ou não passar na
-validação, o aplicativo usa o leitor temporário com UAC. A instalação não
-atualiza nem remove uma tarefa ou pasta preexistente com o mesmo nome.
-Na atualização da versão 1.1.1, execute novamente a configuração: a versão
-1.1.2 usa uma tarefa e pasta separadas para o leitor que também fornece potência.
-A tarefa anterior não é removida automaticamente.
+O aplicativo coleta as leituras, aplica o perfil selecionado e transforma os
+valores em comandos HID tipados para o visor. A interface e a leitura dos
+sensores são separadas da comunicação USB, permitindo testar a lógica com um
+dispositivo simulado.
 
-Configuração: `%LOCALAPPDATA%/MACH1DisplayController/settings.json`, esquema 2,
-gravação atômica, backup `.bak`, migração de esquema 1 e rejeição de versões futuras.
-Arquivo corrompido é preservado e carrega padrões seguros. Logs locais em `logs/`,
-até quatro arquivos de aproximadamente 1 MB, sem USB bruto ou identidade do usuário.
-Configuração exportada contém IDs de sensores; relatório diagnóstico remove IDs,
-processos e caminhos locais. Preferências só são gravadas com as ações Salvar.
+Para evitar números inventados, um perfil não é enviado quando um sensor
+necessário está ausente, ambíguo, inválido ou com leitura antiga. O visor físico
+pode continuar mostrando o último valor recebido até uma nova atualização válida.
 
-## Build, testes e distribuição
+### Sobre o visor físico
 
-Requer Windows x64 e SDK .NET 10.0.405 (global.json). Se existir `.tools/dotnet`,
-os scripts usam esse SDK local. Pacotes NuGet têm lockfiles e fonte única nuget.org.
-Abra PowerShell no repositório e execute os scripts conforme a política de scripts
-da sua organização (sem alterar a política persistente):
+O painel possui limitações próprias: o ícone **W do campo inferior permanece
+aceso** mesmo quando esse campo exibe outra métrica. A barra usa os níveis
+seguros implementados (`0x30`, `0x40` e `0x50`); valores fora da faixa são
+limitados. A prévia da interface é uma representação do conteúdo, não uma
+reprodução exata do painel físico.
+
+## Requisitos
+
+- Windows 10 ou 11, **64 bits**.
+- Cooler **MACH1 Echo Digital P50i DIG** conectado por USB para usar o display.
+- Driver NVIDIA e NVML disponíveis para leituras das GPUs NVIDIA.
+- Para algumas leituras da CPU, acesso apropriado ao LibreHardwareMonitor e ao
+  PawnIO pode ser necessário. A disponibilidade de cada sensor depende do hardware.
+- O software original MACH1 DIG deve estar fechado, inclusive na bandeja, para
+  evitar disputa pelo dispositivo USB.
+
+O pacote publicado é **self-contained**: para usá-lo, não é necessário instalar
+o SDK do .NET, Python ou manter um servidor HTTP de sensores em execução.
+
+## Instalação e primeiros passos
+
+O projeto ainda não possui uma release pública com instalador anexado. Enquanto
+isso, o MSI e o ZIP podem ser gerados a partir do código ou obtidos como
+artefatos de uma execução bem-sucedida do [GitHub Actions](https://github.com/ThiagoBaso/MACH1-Controller/actions/workflows/offline.yml)
+— o download de artefatos pode exigir login no GitHub.
+
+1. Instale o MSI ou extraia o ZIP completo em uma pasta. O MSI instala o programa
+   para o usuário atual e cria um atalho no menu Iniciar.
+2. Feche o MACH1 DIG e abra o **MACH1 Display Controller**. O aplicativo tenta
+   carregar os sensores e o perfil salvo, validando o dispositivo e as leituras.
+3. Em **Sensores**, confira se CPU e GPU apresentam leituras disponíveis.
+4. Em **Perfis**, escolha uma métrica e um dispositivo para cada campo. Você
+   também pode usar um modelo de preenchimento rápido e revisar os vínculos.
+5. Clique em **Salvar e usar perfil**. Em **Configurações**, ajuste a bandeja,
+   o intervalo de atualização e o início com o Windows conforme sua preferência.
+
+> O instalador desta versão não possui assinatura digital. Faça o download
+> apenas de uma fonte em que você confie. A versão do código é **1.1.3**.
+
+### Leitura da CPU e autorização do Windows
+
+Se a CPU precisar de privilégios para fornecer leituras, o aplicativo pode usar
+um leitor auxiliar separado. Para configurar a tarefa que inicia esse leitor sob
+demanda, feche o aplicativo e execute:
+
+```text
+%LOCALAPPDATA%\Programs\MACH1 Display Controller\CpuSetup\scripts\Configurar leitor da CPU.cmd
+```
+
+Confirme o UAC quando solicitado. A configuração instala o leitor em uma pasta
+protegida e registra uma tarefa para a sessão do usuário; a janela principal
+permanece sem elevação. Se a tarefa não estiver disponível ou não passar nas
+verificações, o aplicativo pode solicitar UAC para um leitor temporário. A tarefa
+de leitura da CPU é separada da opção de iniciar o aplicativo com o Windows.
+
+## Segurança e limites
+
+- A comunicação aceita apenas a identidade e a coleção HID verificadas para o
+  projeto; um nome USB semelhante não é suficiente para selecionar o dispositivo.
+- Os comandos passam por um codificador com operações definidas e por uma fila
+  serializada, com intervalo mínimo de um segundo na operação contínua.
+- Em falhas de conexão, a versão 1.1.3 utiliza tentativas com espera progressiva;
+  o comando que falhou não é simplesmente reenviado. Consulte os detalhes em
+  [inicialização e reconexão](docs/13_STARTUP_RECOVERY.md).
+- Testes automatizados, smoke test e geração do instalador usam simulação e não
+  enviam comandos ao cooler. A validação em hardware real continua importante,
+  especialmente após mudanças de drivers, Windows ou conexão USB.
+- O projeto não executa ferramentas de atualização de firmware e não instala
+  drivers USB de terceiros como parte do instalador.
+
+## Tecnologias
+
+| Área | Tecnologia |
+| --- | --- |
+| Aplicação desktop | C#, .NET 10, WPF e MVVM |
+| Sensores da CPU | LibreHardwareMonitorLib |
+| Sensores NVIDIA | NVML |
+| Comunicação | USB HID e codificador de comandos tipados |
+| Testes | xUnit, transporte simulado e smoke test WPF |
+| Distribuição e CI | MSI com WiX, ZIP self-contained e GitHub Actions |
+
+O código está organizado em projetos para domínio (`Mach1.Core`), sensores
+(`Mach1.Sensors`), comunicação (`Mach1.Hid`), aplicação (`Mach1.Application`),
+interface (`Mach1.Desktop`) e leitor auxiliar de CPU (`Mach1.CpuReader`). Os
+testes ficam em [`tests/`](tests/).
+
+## Compilar e testar
+
+Para desenvolver, use Windows x64 e o SDK indicado em [`global.json`](global.json)
+(10.0.405, com `latestPatch`). No PowerShell, na raiz do repositório:
 
 ```powershell
 ./scripts/Build.ps1
 ./scripts/Smoke.ps1
-./scripts/Publish.ps1
+./scripts/Publish.ps1 -SkipBuild
 ./scripts/Installer.ps1 -SkipPublish
+./scripts/Verify-Package.ps1
 ```
 
-Equivalentes para build/test sem scripts:
+O build executa os testes automatizados; o smoke test exercita a interface e os
+perfis com dados simulados. A publicação gera arquivos em `artifacts/`, incluindo
+ZIP, MSI e licenças. O instalador não é executado durante a geração.
+
+Para executar build e testes diretamente com o SDK:
 
 ```powershell
 dotnet restore Mach1DisplayController.sln --configfile NuGet.Config --locked-mode
 dotnet build Mach1DisplayController.sln -c Release --no-restore
 dotnet test tests/Mach1.Tests/Mach1.Tests.csproj -c Release --no-build --no-restore
-dotnet publish src/Mach1.Desktop/Mach1.Desktop.csproj -c Release -r win-x64 --self-contained true
 ```
 
-`--smoke-test` abre as telas, exercita perfis e preview com fake, salva dados
-isolados ao lado do executável em `smoke-data/` e encerra. Não carrega sensores
-reais, não descobre HID nem registra login. Não usar esse parâmetro para operação normal.
+As referências originais de engenharia reversa foram preservadas localmente e
+não são distribuídas neste repositório. O inventário e as decisões técnicas
+permanecem disponíveis na documentação.
 
-Publish produz diretório, ZIP e licenças. Installer usa WiX 6.0.2 em `.tools/wix`
-e produz MSI por usuário; não instala nem executa o aplicativo durante build.
-Não há assinatura digital/certificado de distribuição nesta versão.
-Resultados reais: [VALIDATION_RESULTS.md](docs/VALIDATION_RESULTS.md).
+## Documentação
 
-## Instalar, atualizar e remover
+- [Arquitetura](docs/02_ARCHITECTURE.md) · [Protocolo HID](docs/03_HID_PROTOCOL.md)
+- [Sensores e perfis](docs/04_SENSORS_PROFILES.md) · [Segurança e testes](docs/06_SAFETY_TESTS.md)
+- [Fontes e evidências](docs/08_REFERENCES_AND_EVIDENCE.md) · [Decisões e riscos](docs/09_DECISIONS_RISKS.md)
+- [Resultados de validação](docs/VALIDATION_RESULTS.md) · [Checklist de hardware](docs/HARDWARE_VALIDATION_CHECKLIST.md)
 
-O MSI instala em `%LOCALAPPDATA%/Programs/MACH1 Display Controller`, adiciona
-atalho ao menu Iniciar e entrada em Aplicativos instalados. Não habilita login,
-hardware ou drivers. Feche o controlador pelo menu Sair antes de atualizar.
-Desinstale em Configurações do Windows → Aplicativos; o MSI remove seu atalho
-e o valor Run próprio, preservando configuração/logs pessoais. Para remover todos
-os dados, exclua manualmente a pasta de configuração depois de sair.
-O ZIP funciona sem instalação; mantenha todos os arquivos juntos.
-
-## Solução de problemas
-
-- **Sem CPU:** confirme sensores reais e permissões LHM. Não preencha zeros.
-  A UI permanece normal; não existe autoelevação ou instalador de driver adicional.
-  O diagnóstico informa se PawnIO está cadastrado e se o processo está elevado;
-  driver presente não garante acesso. Não reinstale nem altere permissões para
-  tentar corrigir isso sem entender a causa. Enquanto a CPU não fornecer
-  temperatura, use um modelo RTX 3070 ou RTX 3060 Ti, que independe da CPU.
-  No computador analisado, uma leitura pontual com UAC retornou CPU Package
-  válido; a opção de leitura com UAC foi adicionada na versão 1.0.2.
-- **Sem GPU:** verifique driver NVIDIA/NVML e a identidade no catálogo. Depois
-  de trocar placa/driver/slot, revincule manualmente se o ID tiver mudado.
-- **Coleção ausente/ambígua:** apenas 1A2C:4D84 MI_01/Col07 FF01/0001 é aceita.
-  Nome USB Gaming Keyboard não basta. Não escolha outra coleção.
-- **Capabilities 65:** acesso bloqueado de propósito; precisa de investigação
-  do descritor e teste físico autorizado. Não há fallback ou padding automático.
-- **Erro 0x1F/acesso negado:** sessão bloqueia após a falha; feche MACH1 DIG e
-  investigue permissões/estado do hardware. O histórico elevado é evidência do
-  usuário, não causa exclusiva comprovada. Não reconectar em loop.
-- **Recuperação:** botão explícito retorna ao fake pausado. Se uma chamada nativa
-  continuar pendente, recuperação/reabertura são recusadas. Não crie outra instância.
-- **Suspensão/USB:** suspensão/retomada revoga consentimento; desconexão ao enviar
-  gera latch. Nenhuma reconexão ocorre sem escolha manual.
-
-## Fontes e limitações de evidência
-
-As referências originais foram preservadas localmente em `reference/` e não são
-distribuídas no repositório. Com uma cópia local disponível, execute
-`scripts/Verify-References.ps1` para conferir os hashes. Os docs originais,
-capturas pcapng e binário proprietário não estavam no checkout analisado.
-Consulte [inventário](docs/REFERENCE_INVENTORY.csv),
-[evidências](docs/08_REFERENCES_AND_EVIDENCE.md),
-[decisões](docs/09_DECISIONS_RISKS.md) e [licenças](docs/DEPENDENCIES.md).
-Testes automatizados não homologam o painel físico ou privilégios do Windows.
+**Licença:** [MIT](LICENSE) para o código desenvolvido neste projeto. As
+dependências possuem suas próprias licenças; consulte [avisos de terceiros](THIRD_PARTY_NOTICES.md)
+e [dependências](docs/DEPENDENCIES.md).
