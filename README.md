@@ -20,6 +20,12 @@ independente e não é um produto oficial da MACH1.
 > **Escopo:** o aplicativo controla o display. Ele não altera a velocidade da
 > ventoinha, curvas de fan, RGB ou firmware e não exibe imagens no painel.
 
+## Visão geral
+
+![Tela Visão geral do MACH1 Display Controller com display conectado e leituras de CPU e GPUs](docs/images/visao-geral.png)
+
+*Visão geral com sensores reais e display conectado.*
+
 ## O que é possível fazer
 
 - **Escolher o que aparece:** configure separadamente a barra, o número superior
