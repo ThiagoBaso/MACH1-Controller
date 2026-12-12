@@ -3,7 +3,7 @@ param([switch]$SkipBuild)
 Push-Location $ProjectRoot
 try {
     if (!$SkipBuild) { & "$PSScriptRoot/Build.ps1" }
-    Invoke-Dotnet publish src/Mach1.Desktop/Mach1.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -o artifacts/publish/win-x64 --configfile NuGet.Config
+    Invoke-Dotnet publish src/Mach1.Desktop/Mach1.Desktop.csproj -c Release -r win-x64 --self-contained true '-p:PublishSingleFile=false' '-p:PublishTrimmed=false' -o artifacts/publish/win-x64 --configfile NuGet.Config
     & "$PSScriptRoot/Publish-CpuReader.ps1"
     $publishRoot = [IO.Path]::GetFullPath((Join-Path $ProjectRoot 'artifacts/publish/win-x64')).TrimEnd('\')
     $cpuSetup = [IO.Path]::GetFullPath((Join-Path $publishRoot 'CpuSetup'))

@@ -1,7 +1,7 @@
 . "$PSScriptRoot/Environment.ps1"
 Push-Location $ProjectRoot
 try {
-    Invoke-Dotnet publish src/Mach1.CpuReader/Mach1.CpuReader.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -o artifacts/cpu-reader --configfile NuGet.Config
+    Invoke-Dotnet publish src/Mach1.CpuReader/Mach1.CpuReader.csproj -c Release -r win-x64 --self-contained true '-p:PublishSingleFile=false' '-p:PublishTrimmed=false' -o artifacts/cpu-reader --configfile NuGet.Config
     $source = Join-Path $ProjectRoot 'artifacts/cpu-reader'
     if (!(Test-Path -LiteralPath (Join-Path $source 'Mach1.CpuReader.exe'))) { throw 'Leitor não publicado.' }
     New-Item -ItemType Directory -Force (Join-Path $source 'licenses') | Out-Null
