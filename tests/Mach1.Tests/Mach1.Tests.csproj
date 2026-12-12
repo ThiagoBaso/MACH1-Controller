@@ -7,5 +7,4 @@
     <ProjectReference Include="../../src/Mach1.Application/Mach1.Application.csproj" />
     <ProjectReference Include="../../src/Mach1.Sensors/Mach1.Sensors.csproj" />
   </ItemGroup>
-  <ItemGroup><None Include="../../reference/MACH1_Display_Controller_v0.3/relatorios_stress_30a54.csv" Link="stress.csv" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

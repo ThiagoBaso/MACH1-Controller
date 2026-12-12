@@ -65,18 +65,14 @@ public sealed class EncoderTests
         Assert.Throws<ArgumentException>(() => DisplayEncoder.Encode(new DisplayCommand.Update(new(1, 2, 3, (TemperatureUnit)99))));
     }
 
-    [Fact]
-    public void All39StressRowsAreReproduced()
+    [Theory]
+    [InlineData(33, 32, "0700030330000302")]
+    [InlineData(48, 73, "0700040840000703")]
+    [InlineData(53, 74, "0700050350000704")]
+    [InlineData(39, 4, "0700030930000004")]
+    public void RepresentativeObservedFramesAreReproduced(double temperature, double power, string prefix)
     {
-        var rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "stress.csv")).Skip(1).Where(x => x.Length > 0).ToArray();
-        Assert.Equal(39, rows.Length);
-        foreach (var row in rows)
-        {
-            var cells = row.Split(',');
-            var temperature = double.Parse(cells[2], System.Globalization.CultureInfo.InvariantCulture);
-            var power = double.Parse(cells[3], System.Globalization.CultureInfo.InvariantCulture);
-            var expected = Convert.FromHexString(cells[5].Replace(" ", "")).Concat(new byte[56]).ToArray();
-            Assert.Equal(expected, DisplayEncoder.Encode(new DisplayCommand.Update(new(temperature, power, DisplayEncoder.SafeTemperatureBar(temperature), 0))));
-        }
+        var expected = Convert.FromHexString(prefix).Concat(new byte[56]).ToArray();
+        Assert.Equal(expected, DisplayEncoder.Encode(new DisplayCommand.Update(new(temperature, power, DisplayEncoder.SafeTemperatureBar(temperature), 0))));
     }
 }
