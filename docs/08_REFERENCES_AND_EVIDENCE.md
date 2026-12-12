@@ -1,7 +1,8 @@
 # Referências e grau de confiança
 
-O checkout contém `reference/`, não `references/`. Preservar a pasta real sem
-renomear. Inventário SHA-256 separado em REFERENCE_INVENTORY.csv.
+O material analisado foi mantido localmente em `reference/`, não `references/`,
+e não é distribuído no repositório. Preserve a cópia local sem renomear.
+Inventário SHA-256 separado em REFERENCE_INVENTORY.csv.
 
 Confiança maior: testes físicos relatados pelo usuário no prompt/AGENTS:
 036/004 funcionou, barra 30→40 mudou quatro→cinco blocos, C/F alterou ícone,

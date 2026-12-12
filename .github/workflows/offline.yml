@@ -16,9 +16,6 @@ jobs:
       - name: WPF fake-only smoke
         shell: pwsh
         run: ./scripts/Smoke.ps1
-      - name: Reference integrity
-        shell: pwsh
-        run: ./scripts/Verify-References.ps1
       - name: Publish
         shell: pwsh
         run: ./scripts/Publish.ps1 -SkipBuild

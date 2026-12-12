@@ -146,8 +146,10 @@ O ZIP funciona sem instalação; mantenha todos os arquivos juntos.
 
 ## Fontes e limitações de evidência
 
-Referências originais estão em `reference/` (nome real), preservadas. Os docs
-originais, capturas pcapng e binário proprietário não estavam no checkout.
+As referências originais foram preservadas localmente em `reference/` e não são
+distribuídas no repositório. Com uma cópia local disponível, execute
+`scripts/Verify-References.ps1` para conferir os hashes. Os docs originais,
+capturas pcapng e binário proprietário não estavam no checkout analisado.
 Consulte [inventário](docs/REFERENCE_INVENTORY.csv),
 [evidências](docs/08_REFERENCES_AND_EVIDENCE.md),
 [decisões](docs/09_DECISIONS_RISKS.md) e [licenças](docs/DEPENDENCIES.md).

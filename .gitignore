@@ -1,4 +1,5 @@
 .tools/
+/reference/
 **/bin/
 **/obj/
 artifacts/
